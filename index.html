@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1f18">
+<title>Ball Flight</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="mapView">
+  <div id="frame"><div id="map"></div>
+    <header id="top">
+      <div class="place-now">
+        <div id="holeNav" hidden>
+          <button id="prevHole" data-i="left" aria-label="Previous hole"></button>
+          <button id="holeName" title="Choose another course"></button>
+          <button id="nextHole" data-i="right" aria-label="Next hole"></button>
+        </div>
+        <button id="findCourse" data-i="flag">Find my course</button>
+        <p id="courseName" hidden></p>
+      </div>
+      <button id="openShots" class="round" data-i="list" aria-label="Shots"></button>
+      <button id="openSettings" class="round" data-i="gear" aria-label="Settings"></button>
+    </header>
+    <button id="openCard" data-i="card" hidden>Scorecard</button>
+    <button id="locate" data-i="locate">Ball at my GPS</button>
+    <p id="toast" role="status" hidden></p>
+  </div>
+
+  <section id="ready" class="sheet">
+    <div id="yards">
+      <div class="side" id="front"><b></b><span>Front</span></div>
+      <div class="lead"><b id="toTarget">–</b><span id="toTargetLabel">to target</span></div>
+      <div class="side" id="back"><b></b><span>Back</span></div>
+    </div>
+    <p id="hint"></p>
+    <div id="putt" hidden>
+      <h2 id="puttTitle"></h2><p id="puttNote"></p>
+      <div id="puttAsk">
+        <div class="row putts"><button data-n="0">0</button><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button></div>
+        <button id="notYet" class="link">Not putting yet</button>
+      </div>
+      <div id="puttDone" class="actions" hidden><button id="puttNext" class="primary">Next hole</button><button id="puttEdit">Change score</button></div>
+    </div>
+    <div id="clubs" role="radiogroup" aria-label="Club"></div>
+    <div class="dock" id="dock">
+      <button id="goLive" class="primary" data-i="camera">Track live</button>
+      <button id="addVideos" class="tile" data-i="film">Videos</button>
+      <button id="noVideo" class="tile" data-i="pencil">No camera</button>
+      <button id="skipVideo" class="tile" data-i="right" hidden>Skip video</button>
+      <input id="files" type="file" accept="video/*" multiple hidden>
+    </div>
+  </section>
+
+  <section id="landed" class="sheet" hidden>
+    <div class="result">
+      <div class="lead"><b id="rTotal"></b><span id="rTotalLabel"></span></div>
+      <div class="lead off"><b id="rSide"></b><span>from target line</span></div>
+    </div>
+    <svg id="profile" viewBox="0 0 400 92" role="img" aria-label="Side view of the flight"></svg>
+    <dl id="rMetrics" class="metrics"></dl>
+    <details class="more"><summary>All numbers</summary><dl id="rMore" class="metrics"></dl></details>
+    <p id="rNote"></p>
+    <div class="actions">
+      <button id="atBall" class="primary" data-i="locate">I’m at my ball</button>
+      <button id="saveShot">Save</button>
+      <button id="discard">Discard</button>
+    </div>
+  </section>
+</main>
+
+<section id="liveView" hidden>
+  <div id="stage">
+    <video id="cam" muted playsinline></video>
+    <canvas id="overlay"></canvas>
+    <canvas id="loupe" width="240" height="240" hidden></canvas>
+    <button id="vCancel" class="round" data-i="close" aria-label="Close"></button>
+    <div id="gauge" hidden>
+      <b id="gaugeText"></b>
+      <div class="scale"><i id="gaugeGood"></i><i id="gaugeAt"></i></div>
+    </div>
+    <p id="tilt" hidden></p>
+    <p id="quality" hidden></p>
+  </div>
+  <div class="sheet dark">
+    <div aria-live="polite"><h2 id="vTitle"></h2><p id="vHelp"></p></div>
+    <dl id="vMetrics" class="metrics" hidden></dl>
+    <div id="scrub" hidden>
+      <input id="seek" type="range" min="0" step="0.001" aria-label="Position in video">
+      <div class="row">
+        <button id="stepBack" data-i="left">Frame</button>
+        <button id="fwd" class="after" data-i="right">Frame</button>
+        <select id="slow" aria-label="Video speed"><option value="1">Normal speed</option><option value="2">2× slow</option><option value="4">4× slow</option><option value="8">8× slow</option></select>
+      </div>
+    </div>
+    <div id="setup" class="row">
+      <select id="liveClub" aria-label="Club"></select>
+      <select id="holding" aria-label="Phone height">
+        <option value="auto">Height: automatic</option>
+        <option value="1.5">Phone in hand</option>
+        <option value="1.2">Tall tripod</option>
+        <option value="0.3">Mini tripod</option>
+        <option value="0.4">Against a bag</option>
+        <option value="0.1">Flat on the ground</option>
+        <option value="other" hidden>Own height</option>
+      </select>
+    </div>
+    <div class="actions">
+      <button id="vNext" class="primary" hidden>Next</button>
+      <button id="vMap" class="primary" data-i="flag" hidden>Show on map</button>
+      <button id="vAgain" hidden>Next shot</button>
+      <button id="vStrike" hidden>Wrong moment</button>
+      <button id="vManual" hidden>Tap ball myself</button>
+    </div>
+  </div>
+</section>
+
+<dialog id="placesDlg">
+  <header><h2>Where are you playing?</h2><button class="round" data-i="close" data-close aria-label="Close"></button></header>
+  <p id="placesNote"></p>
+  <div id="placeList"></div>
+  <p>Not listed? Close this and tap your ball and target on the map.</p>
+</dialog>
+
+<dialog id="cardDlg">
+  <header><h2 id="cardTitle">Scorecard</h2><button class="round" data-i="close" data-close aria-label="Close"></button></header>
+  <dl id="cardTotals" class="metrics"></dl>
+  <div id="cardGrid"></div>
+  <div class="edit">
+    <div class="edit-head"><b id="editHole"></b><small id="editName"></small><button id="clearHole" class="link bad">Clear</button></div>
+    <div class="step"><span>Score</span><button id="scoreDown" class="round" aria-label="Score down">−</button><b id="scoreNow" aria-live="polite"></b><button id="scoreUp" class="round" aria-label="Score up">+</button></div>
+    <div class="step"><span>Putts</span><button id="puttsDown" class="round" aria-label="Putts down">−</button><b id="puttsNow" aria-live="polite"></b><button id="puttsUp" class="round" aria-label="Putts up">+</button></div>
+  </div>
+  <div class="actions"><button id="endRound">Finish round</button></div>
+  <div id="pastRounds"></div>
+</dialog>
+
+<dialog id="shotsDlg">
+  <header><h2>Shots</h2><button id="editShots" class="link">Edit</button><button class="round" data-i="close" data-close aria-label="Close"></button></header>
+  <div id="stats"></div>
+  <div id="shotList"></div>
+  <div class="actions"><button id="exportShots">Export</button><button id="clearShots">Delete all</button></div>
+</dialog>
+
+<dialog id="settingsDlg">
+  <header><h2>Settings</h2><button class="round" data-i="close" data-close aria-label="Close"></button></header>
+  <label class="field">Units <select id="units"><option value="yd">Yards</option><option value="m">Metres</option></select></label>
+  <h3>Your usual carry</h3>
+  <p>Distances lean on these. They adjust each time you confirm a finish.</p>
+  <div id="carries"></div>
+  <details class="more"><summary>Camera setup</summary>
+    <label class="field">Phone height (m) <input id="camHeight" type="number" inputmode="decimal" min="0.1" max="3" step="0.1"></label>
+    <label class="field">Lens view, long side (°) <input id="fov" type="number" inputmode="decimal" min="25" max="120" step="1"></label>
+  </details>
+  <h3>Something wrong?</h3>
+  <p>Sends your phone type, camera speed and last shot. Your location, pictures and videos stay out of it.</p>
+  <button id="report">Report a problem</button>
+  <textarea id="reportText" rows="8" readonly hidden aria-label="Problem report to copy"></textarea>
+</dialog>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
