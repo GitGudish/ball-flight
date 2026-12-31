@@ -1001,6 +1001,7 @@ const onPicture = (e) => {
 function grab(e) {
   held = null;
   if (!fit || traced || !['placing', 'ready'].includes(live.state)) return;
+  paint(); // the picture changes size with the panel below, maybe since the last frame
   const p = onPicture(e), reach = (34 * fit.dpr) / fit.k, aim = liveAim();
   const box = live.state === 'placing' && ballBox(view(live.W, live.H), state.box);
   const cross = { x: aim.x * live.W, y: aim.y * live.H };
@@ -1330,7 +1331,7 @@ if (state.pending) {
 if (!RANGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Problem reports ----------
-const VERSION = '2026-12-31f';
+const VERSION = '2026-12-31g';
 const faults = [];
 addEventListener('error', (e) => { faults.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); faults.splice(0, faults.length - 5); });
 addEventListener('unhandledrejection', (e) => { faults.push(String(e.reason?.message || e.reason)); faults.splice(0, faults.length - 5); });
