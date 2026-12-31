@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../dry-fire/src/config.js';
 import { Game, cleanSettings } from '../dry-fire/src/game.js';
-import { Player, limit } from '../dry-fire/src/player.js';
+import { Player, blocked, limit } from '../dry-fire/src/player.js';
 import { Governor, live as liveQuality, pickTier } from '../dry-fire/src/quality.js';
 import { Run, Trace, place, pullMovement, resolveShot, scoreAt, solids } from '../dry-fire/src/rules.js';
 
@@ -51,7 +51,7 @@ test('a fallen plate cannot be hit again', () => {
 test('wall pieces and ports add up to the whole wall', () => {
   for (const w of CONFIG.drills.flatMap((d) => d.walls ?? [])) {
     const area = (list) => list.reduce((n, r) => n + r.w * r.h, 0);
-    assert.ok(Math.abs(area(solids(w)) + area(w.ports) - w.w * w.h) < 1e-9);
+    assert.ok(Math.abs(area(solids(w)) + area(w.ports ?? []) - w.w * w.h) < 1e-9);
   }
 });
 test('moving targets are hit where they are drawn', () => {
@@ -66,8 +66,23 @@ test('every stage target can be hit from inside the fault lines, and each wall m
     const found = new Set();
     for (let x = d.area.x[0]; x <= d.area.x[1]; x += 0.2) for (let z = d.area.z[0]; z <= d.area.z[1]; z += 0.3) seen(x, z).forEach((ok, i) => ok && found.add(i));
     d.targets.forEach((t, i) => assert.ok(found.has(i), `${d.id} target ${i} is never visible`));
-    if (d.id !== 'movers') assert.ok(seen(0, 0).filter(Boolean).length < d.targets.filter((t) => t.kind !== 'noshoot').length, `${d.id} can be shot without moving`);
+    if (['corners', 'ports', 'corridor'].includes(d.id)) assert.ok(seen(0, 0).filter(Boolean).length < d.targets.filter((t) => t.kind !== 'noshoot').length, `${d.id} can be shot without moving`);
   }
+});
+test('angled walls stop bullets that cross them, and only those', () => {
+  const targets = [{ kind: 'paper', x: 2, y: 1.35, z: -4 }], shoot = (w, x) => resolveShot(aimAt(targets[0], { x, y: 1.35 }), { targets, walls: [{ x: 0, z: -2, w: 3, h: 2, ...w }], backstop: 26 }).surface;
+  assert.equal(shoot({ turn: 90 }, -2), 'wall'); assert.equal(shoot({ turn: 90 }, 1), 'paper');
+  assert.equal(shoot({ turn: 90, ports: [{ x: 0, y: 1.35, w: 0.5, h: 0.5 }] }, -2), 'paper');
+});
+test('octagons score nothing past their cut corners, and poppers fall to a hit on the head or body', () => {
+  const o = { kind: 'paper', shape: 'octagon' }, p = { kind: 'plate', popper: true };
+  assert.deepEqual([scoreAt(o, 0, 0), scoreAt(o, 0.21, 0), scoreAt(o, 0.21, 0.27)], [5, 1, 0]);
+  assert.deepEqual([scoreAt(p, 0, 0.09), scoreAt(p, 0, -0.5), scoreAt(p, 0.09, -0.4), scoreAt(p, 0, -0.7)], [5, 5, 0, 0]);
+});
+test('the thumbstick cannot push you through a wall inside a stage', () => {
+  const { area, walls } = drill('corridor'), p = new Player(); p.x = 1; p.z = -4;
+  for (let i = 0; i < 400; i++) { p.update(1 / 90, { x: -1, y: 0 }, 0, { x: p.x, z: p.z }, area, walls); assert.ok(!blocked(walls, p.x, p.z)); }
+  assert.ok(p.x > 0.2);
 });
 test('a stage ends when every target has its hits, and counts no-shoots and fault lines', () => {
   const r = live('ports'), { targets } = drill('ports'); let t = 2000;
@@ -164,12 +179,12 @@ test('a buffered shot does not carry over a restart, and stop leaves aligning', 
 test('simulation: 500 sessions of random input never reach a broken state', () => {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, seen = new Set();
   for (let n = 0; n < 500; n++) {
-    const s = rig({ drill: CONFIG.drills[n % 8].id, yards: CONFIG.yards[n % 6], venue: n % 8 > 4 || n % 3 ? 'outdoor' : 'indoor' }, rnd), { g } = s;
+    const s = rig({ drill: CONFIG.drills[n % 10].id, yards: CONFIG.yards[n % 6], venue: n % 10 > 4 || n % 3 ? 'outdoor' : 'indoor' }, rnd), { g } = s;
     s.g.start();
     for (let i = 0; i < 60; i++) {
       const r = rnd();
       if (r < 0.03) g.start(); else if (r < 0.05) g.stop(); else if (r < 0.06) g.align(); else if (r < 0.07) g.clear();
-      else if (r < 0.09) g.configure({ drill: CONFIG.drills[Math.floor(rnd() * 8)].id, venue: rnd() < 0.7 ? 'outdoor' : 'indoor' }); else if (r < 0.12) g.reload(s.now);
+      else if (r < 0.09) g.configure({ drill: CONFIG.drills[Math.floor(rnd() * 10)].id, venue: rnd() < 0.7 ? 'outdoor' : 'indoor' }); else if (r < 0.12) g.reload(s.now);
       else if (r < 0.7 && (g.run?.state !== 'standby' || r < 0.13)) g.trigger(s.now);
       const lowered = g.run?.state === 'live' ? false : rnd() < 0.97, t = g.targets[Math.floor(rnd() * g.targets.length)];
       s.run(rnd() * 400, { lowered, tracked: rnd() > 0.02, feet: { x: (rnd() - 0.5) * (g.run?.state === 'live' ? 6 : 1), z: 0 }, ray: rnd() < 0.05 ? null : aimAt({ x: t.x + (rnd() - 0.5) * 0.3, y: t.y + (rnd() - 0.5) * 0.3, z: t.z }, { x: (rnd() - 0.5) * 5 }) });

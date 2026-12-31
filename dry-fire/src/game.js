@@ -15,7 +15,7 @@ export function cleanSettings(raw) {
   for (const [k, v] of Object.entries(s.best ?? {})) if (Number.isFinite(v) && v > 0) best[k] = v;
   const venue = Object.hasOwn(CONFIG.venues, s.venue) ? s.venue : d.venue, drill = CONFIG.drills.find((x) => x.id === s.drill);
   return {
-    venue, drill: drill && (drill.venue ?? venue) === venue ? drill.id : d.drill,
+    venue, drill: drill && (!drill.outdoors || CONFIG.venues[venue].outdoors) ? drill.id : d.drill,
     quality: s.quality === 'auto' || Object.hasOwn(CONFIG.quality, s.quality) ? s.quality : d.quality,
     yards: CONFIG.yards.includes(s.yards) ? s.yards : d.yards,
     sight: ['irons', 'dot'].includes(s.sight) ? s.sight : d.sight,

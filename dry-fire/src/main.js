@@ -65,7 +65,7 @@ game.on('shot', ({ surface, hit, x, y, z, dist, last, live, fault }) => {
   sound.impact(surface, dist); if (fault || surface === 'noshoot') sound.wrong();
 });
 game.on('empty', () => { sound.click(); input.pulse(H.empty); });
-game.on('reload', ({ ms }) => { sound.reload(ms); input.pulse(H.reload); });
+game.on('reload', ({ ms }) => { gun.reload(ms); sound.reload(ms); input.pulse(H.reload); });
 game.on('reloaded', () => { if (gun.slide.position.z > 0.01) sound.slide(); gun.unlock(); });
 
 function boardsTo(p) { const spot = game.drill.stage ? p : { x: 0, z: 0 }; menu.placeBy(spot); results.placeBy(spot); }
@@ -81,16 +81,18 @@ input.on('trigger', () => {
 // ---------- Every frame ----------
 let base = null, eyeHeight = M.eye; // base: the headset's own floor space, before any thumbstick movement
 function move(dt, vr) {
-  const { x, z } = player, e = (vr ? xr.getCamera() : camera).matrixWorld.elements, moved = player.update(dt, input.stick, Math.atan2(e[8], e[10]), eye, game.mode === 'aligning' ? null : game.drill.area);
+  const { x, z } = player, e = (vr ? xr.getCamera() : camera).matrixWorld.elements, moved = player.update(dt, input.stick, Math.atan2(e[8], e[10]), eye, game.mode === 'aligning' ? null : game.drill.area, game.drill.walls);
   if (moved) input.shift(player.x - x, player.z - z);
   if (vr) { if (base && (base.x !== player.x || base.z !== player.z)) { base.x = player.x; base.z = player.z; xr.setReferenceSpace(base.space.getOffsetReferenceSpace(new XRRigidTransform({ x: -player.x, y: 0, z: -player.z }))); } }
   else { eyeHeight = MathUtils.damp(eyeHeight, input.crouch ? M.crouch : M.eye, M.crouchSpeed, dt); camera.position.set(player.x, eyeHeight, player.z); camera.updateMatrixWorld(); }
 }
+const hold = { eye, yaw: 0, left: false, gripped: true };
 const view = { sightHeight: 0, canSwap: true, tuning: false }, frame = { ray: null, feet: eye, lowered: false, tracked: true, auto: true };
 renderer.setAnimationLoop((time) => {
   const ms = time - now, dt = Math.min(0.05, Math.max(0, ms) / 1000), vr = xr.isPresenting; now = time;
   if (vr && governor.frame(ms, hz)) setRate(applyQuality().hz);
   eye.copy(vr ? xr.getCamera().position : camera.position);
+  const face = (vr ? xr.getCamera() : camera).matrixWorld.elements; // which way the head points
   view.sightHeight = gun.sightHeight; view.canSwap = !game.busy; view.tuning = game.mode === 'aligning';
   input.update(dt, view); move(dt, vr);
   if (!game.busy && game.drill.stage && Math.hypot(eye.x - (menu.position.x - menu.home.x), eye.z - (menu.position.z - menu.home.z)) > M.boardReach) boardsTo(eye);
@@ -104,7 +106,8 @@ renderer.setAnimationLoop((time) => {
   frame.ray = input.tracked ? ray : null;
   frame.lowered = vr && input.tracked && gun.position.y < eye.y - C.holsterDrop && dir.y < C.holsterTilt;
   game.update(now, frame);
-  gun.update(dt, input.pull); targets.update(dt, now); effects.update(dt, eye);
+  hold.yaw = Math.atan2(face[8], face[10]); hold.left = input.hand === 'left'; hold.gripped = input.gripped;
+  gun.update(dt, input.pull, hold); venues.update(now, eye); targets.update(dt, now); effects.update(dt, eye);
   for (const b of boards) if (b.dirty) { b.render(game); break; }
   renderer.render(scene, camera);
 });

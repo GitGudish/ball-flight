@@ -16,7 +16,10 @@ export const CONFIG = {
     ...STAGES,
   ],
   yards: [3, 5, 7, 10, 15, 25],
-  venues: { indoor: { name: 'Indoor range', backstop: 28.5, echo: 0.35 }, outdoor: { name: 'Outdoor bay', backstop: 26, echo: 0.08 } },
+  venues: {
+    indoor: { name: 'Indoor', backstop: 28.5, echo: 0.35 }, outdoor: { name: 'Sand', backstop: 26, echo: 0.08, outdoors: true }, grass: { name: 'Grass', backstop: 26, echo: 0.08, outdoors: true },
+    rain: { name: 'Rain', backstop: 26, echo: 0.05, outdoors: true }, snow: { name: 'Snow', backstop: 26, echo: 0.02, outdoors: true },
+  },
   defaults: { drill: 'practice', yards: 7, sight: 'irons', venue: 'indoor', quality: 'auto' },
   score: { miss: -10, plate: 5, bulletRadius: 0.0045 },
   paper: {
@@ -26,20 +29,23 @@ export const CONFIG = {
       { points: 3, w: 0.30, h: 0.46, y: 0 }, { points: 1, w: 0.45, h: 0.75, y: 0 },
     ],
   },
+  octagon: { w: 0.45, h: 0.57, zones: [{ points: 5, w: 0.15, h: 0.24, y: 0 }, { points: 3, w: 0.30, h: 0.40, y: 0 }, { points: 1, w: 0.45, h: 0.57, y: 0 }] },
   plate: { radius: 0.1 },
+  popper: { neck: 0.13, foot: 0.66 }, // body width, and how far the hinge is below the middle of the head
   run: { settle: 700, delayMin: 1200, delayRandom: 2500, limit: 30000, stageLimit: 90000, startRadius: 0.75, faultLeeway: 0.3, rest: 1500, trackingGrace: 400 },
-  gun: { magazine: 15, cycle: 70, reload: 450, zero: 15 * YARD },
+  gun: { magazine: 15, cycle: 70, reload: 650, zero: 15 * YARD },
   input: {
     fire: 0.55, reset: 0.35, squeezeOn: 0.7, squeezeOff: 0.5, buffer: 160,
     smoothing: { minHz: 14, hzPerRadian: 40 }, // steadies tremor when still, gets out of the way when moving
     stickDeadzone: 0.2, tuneSpeed: 0.08,
     holsterDrop: 0.4, holsterTilt: -0.5, // gun this far below the eyes, pointing at least this far down
   },
-  move: { speed: 1.9, ramp: 14, deadzone: 0.2, eye: 1.65, crouch: 1.0, crouchSpeed: 10, boardReach: 1.2 },
+  hands: { shoulder: { x: 0.19, y: 0.24, z: 0.06 }, reach: 0.72, settle: 14, near: 0.24 }, // near: the other controller this close counts as a two-handed grip
+  move: { girth: 0.25, speed: 1.9, ramp: 14, deadzone: 0.2, eye: 1.65, crouch: 1.0, crouchSpeed: 10, boardReach: 1.2 },
   trace: { before: 400, after: 150, pull: 100, view: 0.012 },
   haptics: { shot: [0.9, 60], empty: [0.25, 20], reload: [0.45, 40], ui: [0.2, 12] }, // strength, length
   feel: {
-    slideTravel: 0.036, kick: 0.028, kickDecay: 24, flash: 38, triggerTravel: 0.006,
+    slideTravel: 0.036, kick: 0.05, push: 0.012, kickDecay: 22, flash: 38, triggerTravel: 0.006,
     paperKick: 2.6, paperSpring: 130, paperDamping: 5, plateFall: 13,
     brass: { count: 10, life: 1400, speed: [1.5, 1.7, 0.35], gravity: 9.8, bounce: 0.35 },
     debris: { paper: 5, noshoot: 5, plate: 12, wall: 6, ground: 9, count: 40, life: 420, speed: 1.6 },

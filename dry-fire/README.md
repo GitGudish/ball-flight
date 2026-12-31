@@ -13,7 +13,8 @@ Run `npm start` in the repository root and open `http://localhost:8080/dry-fire/
 - **Align grip:** do this first. It matches the gun to how you naturally hold the controller.
 - **Timed drills:** press Start, lower the gun to your hip and wait for the beep. Lower it again for another go.
 
-- **Movement stages (outdoor bay):** walk, or push either thumbstick. Start from the painted box. Walls stop bullets, white targets and stepping over the red lines cost points, and the stage ends when every target has its hits.
+- **Two hands:** hold the other controller against the gun and the support hand joins the grip. Take it away and you shoot one-handed.
+- **Movement stages (any outdoor range):** walk, or push either thumbstick. Start from the painted box. Every wall stops bullets, even the ones you can see through. White targets and stepping over the red lines cost points, and the stage ends when every target has its hits.
 
 On a normal screen, aim with the mouse and click to shoot. Press R to reload, W A S D to move in a stage and C to crouch.
 
@@ -30,8 +31,9 @@ The game picks a quality level for your headset. If frames run late in VR, it lo
 - `src/game.js`, `src/rules.js`, `src/events.js`: game flow, scoring and the event bus. No graphics code, so they run in tests.
 - `src/input.js`: controller or mouse, turned into one gun pose, with smoothing and missed-tap recovery.
 - `src/player.js`, `src/quality.js`: movement, and graphics levels.
-- `src/venues.js`, `src/indoor.js`, `src/outdoor.js`, `src/props.js`: the ranges and the stage walls.
-- `src/gun.js`, `src/targets.js`, `src/effects.js`, `src/panels.js`: everything else you see. `src/draw.js` has their shared helpers.
+- `src/looks.js`: the outdoor ranges (sand, grass, rain, snow) as plain data. Copy one to make your own, and add it to `venues` in `src/config.js`.
+- `src/venues.js`, `src/indoor.js`, `src/outdoor.js`, `src/weather.js`, `src/props.js`: these build the ranges, the rain and snow, and the stage walls.
+- `src/gun.js`, `src/hands.js`, `src/targets.js`, `src/effects.js`, `src/panels.js`: everything else you see. `src/draw.js` has their shared helpers.
 - `src/sound.js`: generated sounds.
 - `vendor/three.min.js`: the parts of three.js 0.188 the game uses (MIT licence).
 

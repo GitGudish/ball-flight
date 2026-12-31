@@ -2,6 +2,7 @@
 import { CanvasTexture, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, CircleGeometry, Vector3 } from 'three';
 import { CONFIG } from './config.js';
 import { box, merged } from './draw.js';
+import { CUT, shapeOf } from './rules.js';
 
 const T = CONFIG.theme, FONT = 'Inter, Roboto, system-ui, sans-serif', INCH = 0.0254;
 
@@ -47,7 +48,7 @@ class Board extends Group {
     this.rect(x, y, w, h, solid ? T.accent : hot ? T.hover : T.card, 16);
     if (hot) { const g = this.g; g.strokeStyle = solid ? '#fff' : T.accent; g.lineWidth = 4; g.stroke(); }
     const colour = solid ? T.onAccent : T.text, mid = y + h / 2 + 12;
-    if (stack) { this.text(label, x + 24, y + 42, 34, colour, { weight: 650 }); this.text(stack, x + 24, y + 76, 26, solid ? T.onAccent : T.dim); }
+    if (stack) { this.text(label, x + 24, y + 36, 32, colour, { weight: 650 }); this.text(stack, x + 24, y + 66, 25, solid ? T.onAccent : T.dim); }
     else if (tag) { this.text(label, x + 28, mid, 36, colour, { weight: 650 }); this.text(tag, x + w - 28, mid - 1, 30, solid ? T.onAccent : T.dim, { align: 'right' }); }
     else this.text(label, x + w / 2, mid, primary ? 42 : 34, colour, { weight: primary ? 750 : 600, align: 'center' });
     this.buttons.push({ id, x, y, w, h, act });
@@ -68,11 +69,11 @@ export class Menu extends Board {
     }
     this.text('Range', X, 100, 52, T.text, { weight: 750 });
     this.button('graphics', X + 456, 48, 456, 68, a.quality, { label: `Graphics: ${a.qualityName()}` });
-    Object.entries(CONFIG.venues).forEach(([id, v], i) => this.button(id, X + i * 462, 134, 450, 76, () => a.configure({ venue: id }), { on: id === s.venue, label: v.name }));
-    CONFIG.drills.filter((d) => (d.venue ?? s.venue) === s.venue).forEach((d, i) => this.button(d.id, X + (i % 2) * 462, 234 + Math.floor(i / 2) * 103, 450, 92, () => a.configure({ drill: d.id }), { on: d.id === s.drill, label: d.name, stack: d.tag }));
+    Object.entries(CONFIG.venues).forEach(([id, v], i) => this.button(id, X + i * 184, 134, 176, 76, () => a.configure({ venue: id }), { on: id === s.venue, label: v.name }));
+    CONFIG.drills.filter((d) => !d.outdoors || CONFIG.venues[s.venue].outdoors).forEach((d, i) => this.button(d.id, X + (i % 2) * 462, 226 + Math.floor(i / 2) * 86, 450, 78, () => a.configure({ drill: d.id }), { on: d.id === s.drill, label: d.name, stack: d.tag }));
     const gap = 12, w = (W - gap * 5) / 6;
-    if (game.drill.stage) { this.text(game.drill.brief, X, 690, 32); this.text('Walk, or push the thumbstick to move.', X, 732, 28, T.dim); }
-    else CONFIG.yards.forEach((y, i) => this.button(`${y} yd`, X + i * (w + gap), 666, w, 78, () => a.configure({ yards: y }), { on: y === s.yards }));
+    if (game.drill.stage) { this.text(game.drill.brief, X, 696, 31); this.text('Walk, or push the thumbstick to move.', X, 736, 27, T.dim); }
+    else CONFIG.yards.forEach((y, i) => this.button(`${y} yd`, X + i * (w + gap), 670, w, 78, () => a.configure({ yards: y }), { on: y === s.yards }));
     this.button('Iron sights', X, 766, 296, 78, () => a.sight('irons'), { on: s.sight === 'irons' });
     this.button('Red dot', X + 308, 766, 296, 78, () => a.sight('dot'), { on: s.sight === 'dot' });
     this.button('Align grip', X + 616, 766, 296, 78, a.align);
@@ -110,12 +111,15 @@ export class Results extends Board {
   /** Targets side by side as they stand, or in a grid for a stage, with every hit marked. */
   hits(x, y, w, h, drill, shots) {
     this.rect(x, y, w, h, T.card); const g = this.g, { targets, stage } = drill, n = targets.length, P = CONFIG.paper, rack = !stage && targets[0].kind === 'plate';
-    const cols = stage ? 3 : n, rows = Math.ceil(n / cols), cw = (w - 28) / cols, ch = (h - 28) / rows, k = rack ? (cw - 8) / 0.2 : Math.min((cw - 14) / P.w, (ch - 14) / P.h);
+    const cols = stage ? (n > 9 ? 4 : 3) : n, rows = Math.ceil(n / cols), cw = (w - 28) / cols, ch = (h - 28) / rows, k = rack ? (cw - 8) / 0.2 : Math.min((cw - 14) / P.w, (ch - 14) / P.h);
     targets.forEach((t, i) => {
       const cx = x + 14 + cw * ((i % cols) + 0.5), cy = y + 14 + ch * (Math.floor(i / cols) + 0.5), mine = shots.filter((s) => s.hit?.target === i); g.strokeStyle = '#66717d'; g.lineWidth = 2;
       if (t.kind === 'plate') { g.beginPath(); g.arc(cx, cy, (t.r ?? CONFIG.plate.radius) * k, 0, 7); g.fillStyle = mine.length ? T.good : T.line; g.fill(); return; }
       if (t.kind === 'noshoot') { g.fillStyle = '#cfd3cf'; g.fillRect(cx - (P.w * k) / 2, cy - (P.h * k) / 2, P.w * k, P.h * k); }
-      else for (const z of [...P.zones].reverse()) { g.fillStyle = z.points === 5 ? '#4a4032' : z.points === 3 ? '#3a342b' : '#2d2a26'; g.beginPath(); g.rect(cx - (z.w * k) / 2, cy - (z.y + z.h / 2) * k, z.w * k, z.h * k); g.fill(); g.stroke(); }
+      else for (const z of [...shapeOf(t).zones].reverse()) {
+        g.fillStyle = z.points === 5 ? '#4a4032' : z.points === 3 ? '#3a342b' : '#2d2a26'; const w2 = (z.w * k) / 2, h2 = (z.h * k) / 2, c = t.shape === 'octagon' ? CUT - 1 : 1, y0 = cy - z.y * k;
+        g.beginPath(); for (const [px, py] of [[c, 1], [1, c], [1, -c], [c, -1], [-c, -1], [-1, -c], [-1, c], [-c, 1]]) g.lineTo(cx + px * w2, y0 - py * h2); g.closePath(); g.fill(); g.stroke();
+      }
       for (const s of mine) { g.fillStyle = s.hit.points < 0 ? '#c8402c' : T.accent; g.beginPath(); g.arc(cx + s.hit.x * k, cy - s.hit.y * k, n > 1 ? 4 : 7, 0, 7); g.fill(); }
     });
   }
@@ -147,7 +151,7 @@ export class Sign extends Board {
   }
   /** Hung from the ceiling indoors. Outdoors it stands downrange, tall enough to read over the walls. */
   setVenue(id) {
-    for (const [k, m] of Object.entries(this.stands)) m.visible = k === id;
+    for (const [k, m] of Object.entries(this.stands)) m.visible = (k === 'indoor') === (id === 'indoor');
     if (id === 'indoor') { this.position.set(0, 2.42, -4.6); this.scale.setScalar(1); } else { this.position.set(0, 5, -13); this.scale.setScalar(2.1); }
     this.settle();
   }

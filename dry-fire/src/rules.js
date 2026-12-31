@@ -1,12 +1,17 @@
 // Scoring, bullet paths, the drill timer and the aim trace. Pure logic. The shooter starts at the origin facing -Z.
 import { CONFIG } from './config.js';
 
+/** How much of an octagon's corners are cut: x and y, as shares of its half size, add up to at most this. */
+export const CUT = 1.45;
+export const shapeOf = (t) => (t.shape === 'octagon' ? CONFIG.octagon : CONFIG.paper);
 const radius = (t) => t.r ?? CONFIG.plate.radius;
 /** Points for a hit at (x, y) from the target's centre. Touching a line earns the better score. 0 is off the target. */
 export function scoreAt(target, x, y) {
   const { bulletRadius: r, plate, miss } = CONFIG.score;
+  if (target.popper) return Math.hypot(x, y) <= radius(target) + r || (Math.abs(x) <= CONFIG.popper.neck / 2 + r && y < 0 && y >= -CONFIG.popper.foot) ? plate : 0;
   if (target.kind === 'plate') return Math.hypot(x, y) <= radius(target) + r ? plate : 0;
-  const points = CONFIG.paper.zones.find((z) => Math.abs(x) <= z.w / 2 + r && Math.abs(y - z.y) <= z.h / 2 + r)?.points ?? 0;
+  const board = shapeOf(target), eight = board === CONFIG.octagon; // an octagon is a rectangle with its corners cut
+  const points = board.zones.find((z) => { const u = Math.abs(x) / (z.w / 2 + r), v = Math.abs(y - z.y) / (z.h / 2 + r); return u <= 1 && v <= 1 && (!eight || u + v <= CUT); })?.points ?? 0;
   return points && target.kind === 'noshoot' ? miss : points;
 }
 
@@ -20,15 +25,15 @@ export function place(t, now, out = {}) {
   return out;
 }
 
-/** The solid pieces of a wall around its ports: [{ x, y, w, h }] by centre. Used for both drawing and stopping bullets. */
-export function solids({ x, w, h, ports }) {
+/** The solid pieces of a wall around its ports: [{ x, y, w, h }] by centre, measured from the wall's middle. Used for both drawing and stopping bullets. */
+export function solids({ w, h, ports = [] }) {
   const out = [], add = (l, r, b, t) => { if (r - l > 1e-6 && t - b > 1e-6) out.push({ x: (l + r) / 2, y: (b + t) / 2, w: r - l, h: t - b }); };
-  let left = x - w / 2;
+  let left = -w / 2;
   for (const p of [...ports].sort((a, b) => a.x - b.x)) {
     const l = p.x - p.w / 2, r = p.x + p.w / 2;
     add(left, l, 0, h); add(l, r, 0, p.y - p.h / 2); add(l, r, p.y + p.h / 2, h); left = r;
   }
-  add(left, x + w / 2, 0, h);
+  add(left, w / 2, 0, h);
   return out;
 }
 
@@ -40,7 +45,8 @@ export function resolveShot({ origin: o, dir: d }, { targets, walls = [], backst
   if (d.y < 0 && nearer(-o.y / d.y)) { best = -o.y / d.y; surface = 'ground'; }
   if (d.z < 0 && nearer(reach(-backstop))) { best = reach(-backstop); surface = 'ground'; }
   for (const w of walls) {
-    const t = reach(w.z), x = o.x + d.x * t, y = o.y + d.y * t;
+    const a = ((w.turn ?? 0) * Math.PI) / 180, nx = Math.sin(a), nz = Math.cos(a), t = ((w.x - o.x) * nx + (w.z - o.z) * nz) / (d.x * nx + d.z * nz);
+    const x = (o.x + d.x * t - w.x) * nz - (o.z + d.z * t - w.z) * nx, y = o.y + d.y * t;
     if (nearer(t) && solids(w).some((s) => Math.abs(x - s.x) <= s.w / 2 && Math.abs(y - s.y) <= s.h / 2)) { best = t; surface = 'wall'; }
   }
   targets.forEach((target, i) => {
