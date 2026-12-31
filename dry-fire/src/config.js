@@ -1,19 +1,23 @@
 // Every tuning number in the game. Distances are metres, times are milliseconds, angles are radians, unless a name says otherwise.
+import { STAGES } from './stages.js';
 export const YARD = 0.9144;
 
 const paper = (x) => ({ kind: 'paper', x, y: 1.35 });
 const plate = (x) => ({ kind: 'plate', x, y: 1.25 });
 
 export const CONFIG = {
-  drills: [ // `each` is the shots needed per target. Without it, the drill ends when every target is down.
+  // `each` is the shots needed per paper target. A drill ends after that many shots, or with `free`, once every target has its hits.
+  drills: [
     { id: 'practice', name: 'Free practice', tag: 'No timer', targets: [paper(0)] },
     { id: 'draw', name: 'Draw', tag: '1 shot', targets: [paper(0)], each: 1 },
     { id: 'bill', name: 'Bill Drill', tag: '6 shots', targets: [paper(0)], each: 6 },
     { id: 'transitions', name: 'Transitions', tag: '3 targets, 2 each', targets: [paper(-0.9), paper(0), paper(0.9)], each: 2 },
-    { id: 'plates', name: 'Plate rack', tag: '6 plates', targets: [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75].map(plate) },
+    { id: 'plates', name: 'Plate rack', tag: '6 plates', targets: [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75].map(plate), free: true },
+    ...STAGES,
   ],
   yards: [3, 5, 7, 10, 15, 25],
-  defaults: { drill: 'practice', yards: 7, sight: 'irons' },
+  venues: { indoor: { name: 'Indoor range', backstop: 28.5, echo: 0.35 }, outdoor: { name: 'Outdoor bay', backstop: 26, echo: 0.08 } },
+  defaults: { drill: 'practice', yards: 7, sight: 'irons', venue: 'indoor', quality: 'auto' },
   score: { miss: -10, plate: 5, bulletRadius: 0.0045 },
   paper: {
     w: 0.45, h: 0.75,
@@ -23,7 +27,7 @@ export const CONFIG = {
     ],
   },
   plate: { radius: 0.1 },
-  run: { settle: 700, delayMin: 1200, delayRandom: 2500, limit: 30000, rest: 1500, trackingGrace: 400 },
+  run: { settle: 700, delayMin: 1200, delayRandom: 2500, limit: 30000, stageLimit: 90000, startRadius: 0.75, faultLeeway: 0.3, rest: 1500, trackingGrace: 400 },
   gun: { magazine: 15, cycle: 70, reload: 450, zero: 15 * YARD },
   input: {
     fire: 0.55, reset: 0.35, squeezeOn: 0.7, squeezeOff: 0.5, buffer: 160,
@@ -31,18 +35,27 @@ export const CONFIG = {
     stickDeadzone: 0.2, tuneSpeed: 0.08,
     holsterDrop: 0.4, holsterTilt: -0.5, // gun this far below the eyes, pointing at least this far down
   },
+  move: { speed: 1.9, ramp: 14, deadzone: 0.2, eye: 1.65, crouch: 1.0, crouchSpeed: 10, boardReach: 1.2 },
   trace: { before: 400, after: 150, pull: 100, view: 0.012 },
   haptics: { shot: [0.9, 60], empty: [0.25, 20], reload: [0.45, 40], ui: [0.2, 12] }, // strength, length
   feel: {
     slideTravel: 0.036, kick: 0.028, kickDecay: 24, flash: 38, triggerTravel: 0.006,
     paperKick: 2.6, paperSpring: 130, paperDamping: 5, plateFall: 13,
     brass: { count: 10, life: 1400, speed: [1.5, 1.7, 0.35], gravity: 9.8, bounce: 0.35 },
-    debris: { paper: 5, plate: 12, count: 40, life: 420, speed: 1.6 },
+    debris: { paper: 5, noshoot: 5, plate: 12, wall: 6, ground: 9, count: 40, life: 420, speed: 1.6 },
     smoke: { count: 5, life: 650, size: 0.09, opacity: 0.16 },
   },
-  render: { scale: 1.2, foveation: 0.3, maxHz: 90, exposure: 1.15, maxPixelRatio: 2, fov: 98 },
+  render: { exposure: 1.15, fov: 98 },
+  // Picked from the headset. texture and scenery are fractions of full detail. shadow is the shadow map's width.
+  quality: {
+    low: { name: 'Quest 2', scale: 1.0, foveation: 0.6, maxHz: 72, pixelRatio: 1, texture: 0.5, anisotropy: 4, scenery: 0.35, shadow: 1024, terrain: 70, reflections: false },
+    high: { name: 'Quest 3', scale: 1.2, foveation: 0.3, maxHz: 90, pixelRatio: 1.5, texture: 1, anisotropy: 8, scenery: 0.8, shadow: 2048, terrain: 110, reflections: true },
+    ultra: { name: 'Computer', scale: 1.4, foveation: 0, maxHz: 120, pixelRatio: 2, texture: 1, anisotropy: 16, scenery: 1, shadow: 2048, terrain: 140, reflections: true },
+  },
+  // When frames run late, quality drops one step at a time.
+  governor: { window: 120, late: 1.35, allowed: 0.12, strikes: 2, ignore: 250, steps: 3, foveation: 0.3, scenery: 0.4, hz: 72 },
   range: { width: 7, height: 3.2, length: 32, behind: 3, ambient: 0.3, fill: 1.5, lamps: { first: -1, gap: 4, count: 7, width: 2.4 } },
-  audio: { volume: 0.8, shot: 0.55, room: 0.35, speedOfSound: 343 },
+  audio: { volume: 0.8, shot: 0.55, speedOfSound: 343 },
   theme: {
     bg: '#12161b', card: '#1c2229', hover: '#2a323c', line: '#313a45', text: '#f3f5f7', dim: '#9aa6b2',
     accent: '#f0b43c', onAccent: '#1a1406', good: '#7bd88f', bad: '#ff7d66', cool: '#6fb6ff',

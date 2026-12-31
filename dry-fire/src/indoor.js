@@ -1,6 +1,6 @@
 // The indoor range. Its light is worked out once at start-up and stored in textures, so it looks lit but costs almost nothing.
 import {
-  AdditiveBlending, AlwaysDepth, BufferAttribute, Color, DataTexture, DirectionalLight, Fog, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  AdditiveBlending, AlwaysDepth, BufferAttribute, Color, DataTexture, DirectionalLight, Fog, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   PMREMGenerator, PlaneGeometry, Scene, Vector3, mergeGeometries,
 } from 'three';
 import { CONFIG, YARD } from './config.js';
@@ -87,16 +87,17 @@ function fittings() {
 }
 
 /** Lamps, plus their soft reflection in the floor: mirrored below it and drawn just after it, so anything in front covers them. */
-function lights(scene) {
+function lights(scene, reflections) {
   const strip = (y, w, d) => mergeGeometries(lampZ.map((z) => new PlaneGeometry(w, d).rotateX(y > 0 ? Math.PI / 2 : -Math.PI / 2).translate(0, y, z)));
   scene.add(new Mesh(strip(H - 0.058, lamps.width, 0.24), new MeshBasicMaterial({ color: new Color(3, 2.95, 2.8), fog: false })));
+  if (!reflections) return;
   const soft = canvas(128, 64, (g) => { const s = g.createRadialGradient(64, 32, 0, 64, 32, 32); s.addColorStop(0, '#fff'); s.addColorStop(1, '#000'); g.translate(-64, 0); g.scale(2, 1); g.fillStyle = s; g.fillRect(0, 0, 128, 64); });
   const glow = new Mesh(strip(-H, 4.4, 2.6), new MeshBasicMaterial({ map: soft, color: 0x3b3a36, blending: AdditiveBlending, depthFunc: AlwaysDepth, depthWrite: false }));
   glow.renderOrder = -1; scene.add(glow);
 }
 
-export function buildRange(scene, renderer) {
-  scene.background = new Color(0x08090b); scene.fog = new Fog(0x0b0d10, 9, 44);
+export function buildIndoor(renderer, tier) {
+  const scene = new Group();
   const mid = B - L / 2, wall = foam(), H2 = Math.PI / 2;
   scene.add(
     surface(concrete(), 2, W, L, (g) => g.rotateX(-H2).translate(0, 0, mid), -2),
@@ -107,12 +108,13 @@ export function buildRange(scene, renderer) {
     surface(wall, 1.2, W, H, (g) => g.rotateY(Math.PI).translate(0, H / 2, B)),
     fittings(), markings(),
   );
-  lights(scene);
+  lights(scene, tier.reflections);
   // Reflections for metal parts, taken from a small stand-in room with bright strips overhead.
   const room = new Scene(); room.background = new Color(0x3a4048);
   for (const z of [-3, -1, 1, 3]) room.add(new Mesh(new PlaneGeometry(4, 0.5).rotateX(H2).translate(0, 2.6, z), new MeshBasicMaterial({ color: new Color(9, 8.8, 8.2) })));
   room.add(new Mesh(new PlaneGeometry(12, 12).rotateX(-H2).translate(0, -1.6, 0), new MeshBasicMaterial({ color: 0x55585c })));
-  const pm = new PMREMGenerator(renderer); scene.environment = pm.fromScene(room, 0.03).texture; pm.dispose();
+  const pm = new PMREMGenerator(renderer); const environment = pm.fromScene(room, 0.03).texture; pm.dispose();
   const key = new DirectionalLight(0xfff4e0, 1.6); key.position.set(0.6, 3, 1.2); scene.add(key, new HemisphereLight(0xf2f4ff, 0x8a8378, CONFIG.range.fill));
   scene.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+  return { group: scene, background: new Color(0x08090b), fog: new Fog(0x0b0d10, 9, 44), environment, setScenery() {}, refresh() {} };
 }

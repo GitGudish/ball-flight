@@ -4,7 +4,7 @@ import { CONFIG } from './config.js';
 import { canvas } from './draw.js';
 
 const F = CONFIG.feel, rnd = (n) => (Math.random() - 0.5) * 2 * n;
-const TINT = { paper: new Color(0xc89b62), plate: new Color(0xffc56b) };
+const TINT = { paper: new Color(0xc89b62), noshoot: new Color(0xe8e8e2), plate: new Color(0xffc56b), wall: new Color(0x6b6f68), ground: new Color(0xb58a55) };
 
 class Pool extends InstancedMesh {
   #next = 0; #m = new Matrix4(); #e = new Euler(); #q = new Quaternion(); #s = new Vector3();
@@ -55,15 +55,19 @@ export class Effects extends Group {
     const at = this.#at, [r, u, b] = F.brass.speed;
     this.brass.spawn(this.gun.point('port', at)).set(r + rnd(0.3), u + rnd(0.3), b + rnd(0.2)).applyQuaternion(this.gun.quaternion);
     this.gun.point('muzzle', at); this.flash.position.copy(at).addScaledVector(dir, 0.03); this.flash.rotation.z = rnd(Math.PI); this.flash.visible = true; this.#flashAge = 0;
-    const p = this.#puffs[this.#next++ % this.#puffs.length]; p.visible = true; p.position.copy(at).addScaledVector(dir, 0.05); p.userData.age = 0; p.userData.v.copy(dir).multiplyScalar(0.5); p.userData.v.y += 0.12;
+    this.#puff(at.addScaledVector(dir, 0.05), 1).copy(dir).multiplyScalar(0.5).y += 0.12;
   }
-  impact(at, kind) { for (let i = 0; i < F.debris[kind]; i++) this.debris.spawn(at, TINT[kind]).set(rnd(F.debris.speed), rnd(F.debris.speed), Math.random() * F.debris.speed); }
+  #puff(at, size) {
+    const p = this.#puffs[this.#next++ % this.#puffs.length]; p.visible = true; p.position.copy(at); p.userData.age = 0; p.userData.size = size;
+    return p.userData.v.set(0, 0.4, 0);
+  }
+  impact(at, kind) { if (kind === 'ground') this.#puff(at, 3); for (let i = 0; i < F.debris[kind]; i++) this.debris.spawn(at, TINT[kind]).set(rnd(F.debris.speed), rnd(F.debris.speed), Math.random() * F.debris.speed); }
   update(dt, eye) {
     this.brass.update(dt); this.debris.update(dt);
     if (this.flash.visible) { this.#flashAge += dt * 1000; const z = this.flash.rotation.z; this.flash.lookAt(eye); this.flash.rotateZ(z); this.flash.visible = this.#flashAge < F.flash; }
     for (const p of this.#puffs) if (p.visible) {
       const d = p.userData, k = (d.age += dt * 1000) / F.smoke.life;
-      p.position.addScaledVector(d.v, dt); d.v.multiplyScalar(Math.exp(-3 * dt)); p.lookAt(eye); p.scale.setScalar(F.smoke.size * (0.4 + k * 1.6)); p.material.opacity = F.smoke.opacity * (1 - k); p.visible = k < 1;
+      p.position.addScaledVector(d.v, dt); d.v.multiplyScalar(Math.exp(-3 * dt)); p.lookAt(eye); p.scale.setScalar(d.size * F.smoke.size * (0.4 + k * 1.6)); p.material.opacity = F.smoke.opacity * (1 - k); p.visible = k < 1;
     }
   }
 }

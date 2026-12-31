@@ -1,6 +1,6 @@
 # Dry Fire Range
 
-Free pistol practice for the Meta Quest 3, played in the headset's web browser. No account, subscription or server. Scores stay on the headset.
+Free pistol practice for the Meta Quest 2 and 3, played in the headset's web browser. No account, subscription or server. Scores stay on the headset.
 
 **Use a VR controller only, never a real gun.** You can't see the room or the people in it while wearing a headset.
 
@@ -13,16 +13,25 @@ Run `npm start` in the repository root and open `http://localhost:8080/dry-fire/
 - **Align grip:** do this first. It matches the gun to how you naturally hold the controller.
 - **Timed drills:** press Start, lower the gun to your hip and wait for the beep. Lower it again for another go.
 
-On a normal screen, aim with the mouse, click to shoot and press R to reload.
+- **Movement stages (outdoor bay):** walk, or push either thumbstick. Start from the painted box. Walls stop bullets, white targets and stepping over the red lines cost points, and the stage ends when every target has its hits.
+
+On a normal screen, aim with the mouse and click to shoot. Press R to reload, W A S D to move in a stage and C to crouch.
+
+## Graphics quality
+
+The game picks a quality level for your headset. If frames run late in VR, it lowers sharpness at the edges, then scenery, then the frame rate. The **Graphics** button in the menu overrides the choice. Some of it, such as resolution and texture size, applies after you reload the page. The levels are in `quality` in `src/config.js`.
 
 ## Code
 
 `game.js` holds the rules of play and emits events. Graphics, sound and vibration only listen to those events, and `main.js` connects them.
 
 - `src/config.js`: every tuning number, the drills and the colours. Add a drill by adding an entry to `drills`.
+- `src/stages.js`: the movement stages, described as plain data. Copy one to make your own. The tests check that every target can be hit from inside the fault lines.
 - `src/game.js`, `src/rules.js`, `src/events.js`: game flow, scoring and the event bus. No graphics code, so they run in tests.
 - `src/input.js`: controller or mouse, turned into one gun pose, with smoothing and missed-tap recovery.
-- `src/gun.js`, `src/targets.js`, `src/range.js`, `src/effects.js`, `src/panels.js`: what you see. `src/draw.js` has their shared helpers.
+- `src/player.js`, `src/quality.js`: movement, and graphics levels.
+- `src/venues.js`, `src/indoor.js`, `src/outdoor.js`, `src/props.js`: the ranges and the stage walls.
+- `src/gun.js`, `src/targets.js`, `src/effects.js`, `src/panels.js`: everything else you see. `src/draw.js` has their shared helpers.
 - `src/sound.js`: generated sounds.
 - `vendor/three.min.js`: the parts of three.js 0.188 the game uses (MIT licence).
 

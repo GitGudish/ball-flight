@@ -1,9 +1,9 @@
 // The game itself. It knows nothing about graphics, sound or headsets: it takes input, and emits events that those react to.
-//   setup {targets, dist}   settings        change (something shown on a panel is different)
-//   status {state, note}    shot {hit, kind, dist, last}    empty    reload {ms}    reloaded    clear
+//   setup {drill, targets, venue}   settings   change (something shown on a panel is different)   home (return to the start)
+//   status {state, note}   shot {surface, hit, x, y, z, dist, last, live, fault}   empty   reload {ms}   reloaded   clear
 import { CONFIG, YARD } from './config.js';
 import { Emitter } from './events.js';
-import { Run, Trace, hitTest, pullMovement } from './rules.js';
+import { Run, Trace, pullMovement, resolveShot } from './rules.js';
 
 /** Saved settings can be missing, old or damaged, so keep only what is still valid. */
 export function cleanSettings(raw) {
@@ -13,8 +13,10 @@ export function cleanSettings(raw) {
     if (Array.isArray(q) && q.length === 4 && q.every(Number.isFinite) && Math.abs(Math.hypot(...q) - 1) < 0.01) align[hand] = q;
   }
   for (const [k, v] of Object.entries(s.best ?? {})) if (Number.isFinite(v) && v > 0) best[k] = v;
+  const venue = Object.hasOwn(CONFIG.venues, s.venue) ? s.venue : d.venue, drill = CONFIG.drills.find((x) => x.id === s.drill);
   return {
-    drill: CONFIG.drills.some((x) => x.id === s.drill) ? s.drill : d.drill,
+    venue, drill: drill && (drill.venue ?? venue) === venue ? drill.id : d.drill,
+    quality: s.quality === 'auto' || Object.hasOwn(CONFIG.quality, s.quality) ? s.quality : d.quality,
     yards: CONFIG.yards.includes(s.yards) ? s.yards : d.yards,
     sight: ['irons', 'dot'].includes(s.sight) ? s.sight : d.sight,
     align, best,
@@ -34,7 +36,7 @@ export class Game extends Emitter {
   /** While the clock matters, menus ignore the gun. */
   get busy() { return this.mode === 'playing' && (this.run.state === 'standby' || this.run.state === 'live'); }
   get best() { return this.settings.best[this.#bestKey]; }
-  get #bestKey() { return `${this.settings.drill}-${this.settings.yards}`; }
+  get #bestKey() { return this.drill.stage ? this.settings.drill : `${this.settings.drill}-${this.settings.yards}`; }
 
   /** Clears everything that belongs to the last attempt, so nothing leaks into the next one. */
   #fresh() {
@@ -46,7 +48,8 @@ export class Game extends Emitter {
   configure(change) {
     this.settings = cleanSettings({ ...this.settings, ...change });
     this.mode = 'idle'; this.#fresh();
-    this.emit('settings', this.settings); this.emit('setup', { targets: this.drill.targets, dist: this.dist });
+    this.targets = this.drill.targets.map((t) => ({ ...t, z: t.z ?? -this.dist }));
+    this.emit('settings', this.settings); this.emit('setup', { drill: this.drill, targets: this.targets, venue: this.settings.venue }); this.emit('home');
     this.#status(this.timed ? 'Press Start' : 'Range is hot');
   }
   setAlign(hand, q) { this.settings.align[hand] = q; this.emit('settings', this.settings); }
@@ -54,7 +57,7 @@ export class Game extends Emitter {
   start() {
     if (!this.timed) return;
     this.mode = 'playing'; this.#fresh(); this.run = new Run(this.drill, this.random);
-    this.emit('reloaded'); this.#status('Lower the gun');
+    this.emit('reloaded'); this.emit('home'); this.#status('Lower the gun');
   }
   /** Safe to call at any time, in any mode. */
   stop(note = this.timed ? 'Press Start' : 'Range is hot') {
@@ -72,36 +75,48 @@ export class Game extends Emitter {
     this.reloadAt = now + CONFIG.gun.reload; this.emit('reload', { ms: CONFIG.gun.reload });
   }
 
-  /** Once a frame. aim: where the gun points on the target line (or null). auto: no headset, so nothing to lower. */
-  update(now, { aim, lowered, tracked = true, auto = false }) {
+  /** Once a frame. ray: the gun's { origin, dir }, or null. feet: where the player is. auto: no headset, so nothing to lower. */
+  update(now, { ray, feet = { x: 0, z: 0 }, lowered, tracked = true, auto = false }) {
     if (tracked) this.lostAt = null;
     else if (this.busy && now - (this.lostAt ??= now) > CONFIG.run.trackingGrace) return this.stop('Lost the controller');
-    if (aim) this.trace.add(now, aim);
-    if (this.mode === 'playing') this.#advance(now, lowered || auto, auto);
+    if (ray) this.trace.add(now, ray.dir);
+    if (this.mode === 'playing') this.#advance(now, lowered || auto, auto, feet);
     if (this.reloadAt && now >= this.reloadAt) { this.reloadAt = null; this.rounds = CONFIG.gun.magazine; this.emit('reloaded'); this.emit('change'); }
-    if (this.wanted !== null) this.#tryFire(now, aim, auto);
+    if (this.wanted !== null) this.#tryFire(now, ray, auto, feet);
     if (this.settleAt !== null && now > this.settleAt + CONFIG.trace.after) {
       const path = this.trace.around(this.settleAt);
-      this.lastShot = { path, pull: pullMovement(path) }; this.settleAt = null; this.emit('change');
+      this.lastShot = { path, pull: pullMovement(path), dist: this.shotDist }; this.settleAt = null; this.emit('change');
     }
   }
-  #advance(now, lowered, auto) {
+  #advance(now, lowered, auto, feet) {
     if (this.run.over) { if (lowered && now > this.restAt) this.start(); return; }
+    if (this.drill.stage && this.run.state === 'ready') {
+      const inBox = Math.hypot(feet.x, feet.z) < CONFIG.run.startRadius, note = inBox ? 'Lower the gun' : 'Go to the start box';
+      if (note !== this.note) this.#status(note);
+      lowered &&= inBox;
+    }
     const state = this.run.update(now, lowered);
     if (state === 'standby') { this.emit('clear'); this.#status('Stand by'); }
     if (state === 'live') this.#status('Go');
     if (this.run.over) this.#finish(now, auto);
   }
-  #tryFire(now, aim, auto) {
+  #outside(feet) {
+    const { area } = this.drill, k = CONFIG.run.faultLeeway;
+    return !!area && (feet.x < area.x[0] - k || feet.x > area.x[1] + k || feet.z < area.z[0] - k || feet.z > area.z[1] + k);
+  }
+  #tryFire(now, ray, auto, feet) {
     if (now < this.readyAt || this.reloadAt) { if (now - this.wanted > CONFIG.input.buffer) this.wanted = null; return; }
     this.wanted = null;
+    if (!ray) return;
     if (!this.rounds) return this.emit('empty');
     this.rounds--; this.readyAt = now + CONFIG.gun.cycle;
-    const { targets } = this.drill, hit = hitTest(aim, targets, this.run?.down), live = this.run?.state === 'live';
-    this.emit('shot', { hit, kind: hit && targets[hit.target].kind, dist: this.dist, last: !this.rounds, live });
+    const live = this.run?.state === 'live', fault = live && this.#outside(feet);
+    const shot = resolveShot(ray, { targets: this.targets, walls: this.drill.walls, backstop: CONFIG.venues[this.settings.venue].backstop, down: this.run?.down, now }), { hit } = shot;
+    this.shotDist = shot.dist;
+    this.emit('shot', { ...shot, last: !this.rounds, live, fault });
     if (!this.timed) this.practice.push({ hit });
     if (live || !this.timed) this.settleAt = now;
-    if (this.run && !this.run.over) { this.run.shot(now, hit); if (this.run.over) return this.#finish(now, auto); }
+    if (this.run && !this.run.over) { this.run.shot(now, hit, fault); if (this.run.over) return this.#finish(now, auto); }
     this.emit('change');
   }
   #finish(now, auto) {

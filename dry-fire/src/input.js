@@ -6,9 +6,9 @@ import { Emitter } from './events.js';
 const C = CONFIG.input, UP = new Vector3(0, 1, 0), ZERO = new Vector3();
 
 export class Input extends Emitter {
-  position = new Vector3(); quaternion = new Quaternion(); pull = 0; tracked = false; hand = 'right';
+  position = new Vector3(); quaternion = new Quaternion(); pull = 0; tracked = false; hand = 'right'; stick = { x: 0, y: 0 }; crouch = false;
   #rawP = new Vector3(); #rawQ = new Quaternion(); #lastQ = new Quaternion(); #q = new Quaternion(); #m = new Matrix4(); #v = new Vector3(); #e = new Euler();
-  #held = false; #squeezed = false; #taps = 0; #mouse = { x: 0, y: 0, down: false };
+  #held = false; #squeezed = false; #taps = 0; #mouse = { x: 0, y: 0, down: false }; #keys = new Set();
 
   constructor(xr, camera, canvas, align) {
     super();
@@ -26,15 +26,18 @@ export class Input extends Emitter {
     addEventListener('pointermove', point);
     canvas.addEventListener('pointerdown', (e) => { point(e); this.#mouse.down = true; this.#taps++; });
     for (const t of ['pointerup', 'pointercancel', 'blur']) addEventListener(t, () => { this.#mouse.down = false; });
-    addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'r' && !e.repeat) this.emit('reload'); });
+    addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey) return; this.#keys.add(e.code); if (e.code === 'KeyR' && !e.repeat) this.emit('reload'); });
+    addEventListener('keyup', (e) => this.#keys.delete(e.code)); addEventListener('blur', () => this.#keys.clear());
   }
   get #active() { return this.hands.find((h) => h.source?.gamepad && h.source.handedness === this.hand); }
   /** Forget held buttons and motion, for example when VR starts or ends. */
-  reset() { this.#held = this.#squeezed = this.#mouse.down = this.tracked = false; this.#taps = 0; }
+  reset() { this.#held = this.#squeezed = this.#mouse.down = this.tracked = false; this.#taps = 0; this.#keys.clear(); }
+  /** The player moved without moving their hands, so carry the gun along instead of letting it lag. */
+  shift(x, z) { this.position.x += x; this.position.z += z; }
   pulse([strength, ms]) { this.#active?.source.gamepad.hapticActuators?.[0]?.pulse(strength, ms)?.catch?.(() => {}); }
 
   update(dt, { sightHeight, canSwap, tuning }) {
-    const was = this.tracked;
+    const was = this.tracked; this.stick.x = this.stick.y = 0;
     if (this.xr.isPresenting) this.#readController(dt, canSwap, tuning); else this.#readMouse(sightHeight);
     if (this.tracked) this.#smooth(dt, !was);
     while (this.#taps > 0) { this.#taps--; if (this.tracked) this.emit('trigger'); }
@@ -42,6 +45,10 @@ export class Input extends Emitter {
   #readController(dt, canSwap, tuning) {
     if (canSwap) for (const h of this.hands) {
       if (h.source?.gamepad && h.source.handedness !== this.hand && h.source.gamepad.buttons[0]?.value > C.fire) { this.hand = h.source.handedness; this.#held = true; h.polled = true; this.tracked = false; }
+    }
+    for (const { source } of this.hands) if (source?.gamepad && !tuning) { // either thumbstick moves you
+      const [x = 0, y = 0] = [source.gamepad.axes[2], source.gamepad.axes[3]];
+      if (Math.hypot(x, y) > Math.hypot(this.stick.x, this.stick.y)) { this.stick.x = x; this.stick.y = y; }
     }
     const h = this.#active;
     this.tracked = !!h?.ray.visible;
@@ -67,6 +74,8 @@ export class Input extends Emitter {
   }
   /** On a normal screen, hold the gun in front of the eye with its sights on the pointer. */
   #readMouse(sightHeight) {
+    const key = (...k) => (k.some((c) => this.#keys.has(c)) ? 1 : 0);
+    this.stick.x = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'); this.stick.y = key('KeyS', 'ArrowDown') - key('KeyW', 'ArrowUp'); this.crouch = !!key('KeyC');
     this.tracked = true; this.pull = this.#mouse.down ? 1 : 0;
     const eye = this.camera.position, dir = this.#v.set(this.#mouse.x, this.#mouse.y, 0.5).unproject(this.camera).sub(eye).normalize();
     this.#rawQ.setFromRotationMatrix(this.#m.lookAt(ZERO, dir, UP));
