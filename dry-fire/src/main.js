@@ -12,6 +12,7 @@ import { Props } from './props.js';
 import { Governor, gpuName, live, pickTier } from './quality.js';
 import * as sound from './sound.js';
 import { Targets } from './targets.js';
+import { FACTORY } from './trigger.js';
 import { Venues } from './venues.js';
 
 const KEY = 'dry-fire-v1', R = CONFIG.render, C = CONFIG.input, H = CONFIG.haptics, M = CONFIG.move;
@@ -31,10 +32,12 @@ camera.position.set(0, M.eye, 0);
 const venues = new Venues(scene, renderer, tier), props = new Props(), player = new Player();
 
 const gun = new Gun(), targets = new Targets(), effects = new Effects(gun);
-const input = new Input(xr, camera, renderer.domElement, game.settings.align);
+const input = new Input(xr, camera, renderer.domElement, game.settings);
 const menu = new Menu({
   configure: (c) => game.configure(c), sight: (sight) => { game.settings.sight = sight; game.emit('settings', game.settings); game.emit('change'); },
-  start: () => game.start(), stop: () => game.stop(), clear: () => game.clear(), align: () => game.align(), resetAlign: () => game.setAlign(input.hand, undefined),
+  start: () => game.start(), stop: () => game.stop(), clear: () => game.clear(), align: () => { if (xr.isPresenting) setUpGun(); else sound.wrong(); },
+  nudge: (axis, by) => game.nudge(input.hand, axis, by), weight: (by) => game.weight(input.hand, by), forgetFit: () => { game.forgetFit(input.hand); input.learn(); },
+  fireAt: () => (game.settings.trigger[input.hand] ?? FACTORY).at,
   quality: () => { const all = ['auto', ...Object.keys(CONFIG.quality)]; game.settings.quality = all[(all.indexOf(game.settings.quality) + 1) % all.length]; game.emit('settings', game.settings); },
   qualityName: () => (game.settings.quality === 'auto' ? `Auto (${CONFIG.quality[detected].name})` : CONFIG.quality[tierId()].name),
 });
@@ -45,14 +48,14 @@ scene.add(targets, props, gun, effects, dot, ...boards);
 // ---------- What each part does when something happens ----------
 let now = 0, shotAt = -1;
 const applyQuality = () => { const q = live(CONFIG.quality[tierId()], governor.step); xr.setFoveation(q.foveation); venues.setScenery(q.scenery); return q; };
-game.on('settings', (s) => { applyQuality(); input.align = s.align; gun.setSight(s.sight); save(s); menu.dirty = true; });
+game.on('settings', (s) => { applyQuality(); input.settings = s; gun.setSight(s.sight); save(s); menu.dirty = true; });
 game.on('setup', (s) => { targets.set(s); props.set(s.drill); sign.setVenue(s.venue); sound.setEcho(CONFIG.venues[s.venue].echo); venues.show(s.venue, s.drill.stage); });
 game.on('home', () => player.home());
 game.on('clear', () => targets.reset());
 game.on('change', () => { sign.dirty = true; if (!game.busy && game.settleAt === null && now !== shotAt) results.dirty = true; }); // never redraw the big board on the frame a shot breaks
 game.on('status', ({ state, note }) => {
   if (!game.busy) menu.dirty = true;
-  dot.visible = game.mode === 'aligning'; targets.visible = props.visible = !dot.visible;
+  const fitting = game.mode === 'aligning'; dot.visible = fitting && game.step !== 'trigger'; targets.visible = props.visible = !fitting;
   menu.visible = results.visible = !(game.drill.stage && game.busy); // clear the floor for moving
   if (!game.busy) boardsTo(eye);
   if (state === 'live') sound.beep(); else if (state === 'false') sound.wrong(); else if (note === 'New best') sound.best();
@@ -75,8 +78,13 @@ input.on('reload', () => game.reload(now));
 input.on('trigger', () => {
   if (pointed !== null) { if (pointed) { sound.press(); input.pulse(H.ui); pointed.act(); } return; }
   if (game.mode !== 'aligning') return game.trigger(now);
-  const q = input.alignTo(dot.position, gun.sightHeight); if (q) { game.setAlign(input.hand, q); sound.press(); input.pulse(H.reload); }
+  const q = input.alignTo(dot.position, gun.sightHeight); if (q) { game.aligned(input.hand, q); sound.press(); input.pulse(H.reload); }
 });
+function setUpGun() { game.align(); if (game.mode === 'aligning') input.learn(); }
+input.on('setup', () => { sound.press(); setUpGun(); });
+input.on('swap', () => { if (game.mode === 'aligning') setUpGun(); });
+input.on('pull', ({ n }) => { sound.click(); input.pulse(H.ui); game.pulled(n); });
+input.on('learned', ({ trigger }) => { sound.press(); input.pulse(H.reload); game.learned(input.hand, trigger); });
 
 // ---------- Every frame ----------
 let base = null, eyeHeight = M.eye; // base: the headset's own floor space, before any thumbstick movement
@@ -91,13 +99,14 @@ renderer.setAnimationLoop((time) => {
   const ms = time - now, dt = Math.min(0.05, Math.max(0, ms) / 1000), vr = xr.isPresenting; now = time;
   if (vr && governor.frame(ms, hz)) setRate(applyQuality().hz);
   eye.copy(vr ? xr.getCamera().position : camera.position);
-  view.sightHeight = gun.sightHeight; view.canSwap = !game.busy; view.tuning = game.mode === 'aligning';
+  view.sightHeight = gun.sightHeight; view.canSwap = !game.busy; view.tuning = game.mode === 'aligning' && game.step;
   input.update(dt, view); move(dt, vr);
   if (!game.busy && game.drill.stage && Math.hypot(eye.x - (menu.position.x - menu.home.x), eye.z - (menu.position.z - menu.home.z)) > M.boardReach) boardsTo(eye);
-  gun.visible = input.tracked; gun.position.copy(input.position); gun.quaternion.copy(input.quaternion);
+  const blind = game.mode === 'aligning' && game.step !== 'fit'; // not lined up yet, so don't show the gun or let it press anything
+  gun.visible = input.tracked && !blind; gun.position.copy(input.position); gun.quaternion.copy(input.quaternion);
   const ray = gun.ray(), { origin, dir } = ray;
   pointed = null;
-  if (input.tracked && !game.busy && intro.hidden) pointed = menu.aim(origin, dir); else menu.cursor.visible = false;
+  if (input.tracked && !game.busy && !blind && intro.hidden) pointed = menu.aim(origin, dir); else menu.cursor.visible = false;
   if (menu.setHover(pointed)) { sound.hover(); input.pulse(H.ui); }
   if (dot.visible) dot.position.set(eye.x, eye.y, eye.z - 6);
   frame.tracked = input.tracked; frame.auto = !vr;
@@ -124,7 +133,7 @@ function setRate(max) { // the fastest rate the headset offers that this quality
   if (rate) { hz = rate; session.updateTargetFrameRate(rate).catch(() => { hz = session.frameRate ?? 72; }); }
 }
 $('screen').onclick = () => { sound.unlock(); input.reset(); intro.hidden = true; };
-vrButton.onclick = async () => {
+async function enterVR(setup) {
   sound.unlock(); $('error').textContent = '';
   try {
     const session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
@@ -132,8 +141,10 @@ vrButton.onclick = async () => {
     session.addEventListener('end', () => { game.stop(); player.home(); base = null; input.reset(); intro.hidden = false; setTimeout(resize); });
     input.reset(); player.home(); await xr.setSession(session); base = { space: xr.getReferenceSpace(), x: 0, z: 0 };
     governor.reset(); setRate(applyQuality().hz); intro.hidden = true;
+    if (setup || !game.settings.align[input.hand]) setUpGun();
   } catch (e) { $('error').textContent = `VR could not start: ${e.message}`; }
-};
+}
+vrButton.onclick = () => enterVR(false); $('fit').onclick = () => enterVR(true);
 game.configure({});
 // Prepare every effect now, so the first shot does not stutter.
 const hidden = []; scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
@@ -141,5 +152,5 @@ renderer.compile(scene, camera); hidden.forEach((o) => { o.visible = false; });
 globalThis.dryFire = { player, venues, governor, tier: tierId(), eye, sign, game, gun, input, menu, camera, targets, renderer };
 
 const ready = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false);
-vrButton.disabled = !ready;
+vrButton.disabled = !ready; $('fit').hidden = !ready;
 vrButton.textContent = ready ? 'Enter VR' : isSecureContext ? 'No VR headset found' : 'VR needs an https:// address';

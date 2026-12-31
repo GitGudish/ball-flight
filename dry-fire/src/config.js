@@ -35,7 +35,11 @@ export const CONFIG = {
   run: { settle: 700, delayMin: 1200, delayRandom: 2500, limit: 30000, stageLimit: 90000, startRadius: 0.75, faultLeeway: 0.3, rest: 1500, trackingGrace: 400 },
   gun: { magazine: 15, cycle: 70, reload: 650, zero: 15 * YARD },
   input: {
-    fire: 0.55, reset: 0.35, squeezeOn: 0.7, squeezeOff: 0.5, buffer: 160,
+    // at: fires this far through the pull. release: lets go at this share of that. travel: the least movement that counts as a pull
+    trigger: { at: 0.55, release: 0.64, travel: 0.15, pulls: 3, range: [0.3, 0.85], step: 0.05 },
+    tap: 80, // a pull shorter than this can be over before the game sees it, so trust the browser that it happened
+    squeezeOn: 0.7, squeezeOff: 0.5, setupHold: 2000, buffer: 160,
+    offsetStep: 0.01, offsetMax: 0.2, // moving the gun to match your hand
     smoothing: { minHz: 14, hzPerRadian: 40 }, // steadies tremor when still, gets out of the way when moving
     stickDeadzone: 0.2, tuneSpeed: 0.08,
     holsterDrop: 0.4, holsterTilt: -0.5, // gun this far below the eyes, pointing at least this far down

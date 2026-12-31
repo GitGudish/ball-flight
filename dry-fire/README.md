@@ -10,12 +10,16 @@ Run `npm start` in the repository root and open `http://localhost:8080/dry-fire/
 
 - **Trigger:** shoot, or press the menu button you are aiming at. Pull the other controller's trigger to swap hands.
 - **Grip button:** reload.
-- **Align grip:** do this first. It matches the gun to how you naturally hold the controller.
+- **Set up gun:** runs the first time you enter VR. Pull the trigger three times, aim at the blue dot and pull once more, then move the gun if it doesn't sit where your hand is. To set up again, hold the grip button (the magazine release on a handset) for 2 seconds, or choose **Set up my gun in VR** on the web page.
 - **Timed drills:** press Start, lower the gun to your hip and wait for the beep. Lower it again for another go.
 
 - **Movement stages (any outdoor range):** walk, or push either thumbstick. Start from the painted box. Every wall stops bullets, even the ones you can see through. White targets and stepping over the red lines cost points, and the stage ends when every target has its hits.
 
 On a normal screen, aim with the mouse and click to shoot. Press R to reload, W A S D to move in a stage and C to crouch.
+
+## Pistol handsets
+
+A handset holds the controller at an unusual angle, sometimes backwards, and may press its trigger only part of the way. Gun setup measures both, so it doesn't need to know which handset you have, and nothing has to be aimed at until the gun is lined up. It has been tested with a simulated backwards controller, not yet with a real handset. If the handset covers the thumbstick, walk or use the other controller's thumbstick to move.
 
 ## Graphics quality
 
@@ -28,6 +32,7 @@ The game picks a quality level for your headset. If frames run late in VR, it lo
 - `src/config.js`: every tuning number, the drills and the colours. Add a drill by adding an entry to `drills`.
 - `src/stages.js`: the movement stages, described as plain data. Copy one to make your own. The tests check that every target can be hit from inside the fault lines.
 - `src/game.js`, `src/rules.js`, `src/events.js`: game flow, scoring and the event bus. No graphics code, so they run in tests.
+- `src/trigger.js`: learns how far your trigger moves.
 - `src/input.js`: controller or mouse, turned into one gun pose, with smoothing and missed-tap recovery.
 - `src/player.js`, `src/quality.js`: movement, and graphics levels.
 - `src/looks.js`: the outdoor ranges (sand, grass, rain, snow) as plain data. Copy one to make your own, and add it to `venues` in `src/config.js`.

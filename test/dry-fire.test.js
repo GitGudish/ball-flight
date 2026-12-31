@@ -4,6 +4,7 @@ import { CONFIG } from '../dry-fire/src/config.js';
 import { Game, cleanSettings } from '../dry-fire/src/game.js';
 import { Player, blocked, limit } from '../dry-fire/src/player.js';
 import { Governor, live as liveQuality, pickTier } from '../dry-fire/src/quality.js';
+import { FACTORY, TriggerLearner, levels } from '../dry-fire/src/trigger.js';
 import { Run, Trace, place, pullMovement, resolveShot, scoreAt, solids } from '../dry-fire/src/rules.js';
 
 const drill = (id) => CONFIG.drills.find((d) => d.id === id);
@@ -137,7 +138,7 @@ test('the trace reports which way the pull moved the shot, even after its memory
 });
 test('damaged saved settings fall back to defaults', () => {
   for (const bad of [null, 'x', { drill: 'gone', yards: 8, sight: 1, align: { right: [NaN, 0, 0, 1], left: [0, 0, 0, 0] }, best: { a: 'x' } }]) {
-    assert.deepEqual(cleanSettings(bad), { ...CONFIG.defaults, align: {}, best: {} });
+    assert.deepEqual(cleanSettings(bad), { ...CONFIG.defaults, align: {}, offset: {}, trigger: {}, best: {} });
   }
 });
 test('raising the gun or firing before the beep is a false start, and lowering it begins again', () => {
@@ -175,6 +176,30 @@ test('a buffered shot does not carry over a restart, and stop leaves aligning', 
   assert.equal(s.g.rounds, CONFIG.gun.magazine);
   s.g.align(); s.fire(); assert.equal(s.count('shot'), 1);
   s.g.stop(); assert.equal(s.g.mode, 'idle');
+});
+const learnFrom = (...values) => { const l = new TriggerLearner(); for (const v of values) l.push(v); return l; };
+test('setup learns a trigger that only moves part of the way, and ignores the pull it started on', () => {
+  const pull = [0.1, 0.25, 0.4, 0.42, 0.3, 0.12], l = learnFrom(0.42, 0.3, 0.12, ...pull, ...pull, 0.1, 0.3, 0.12, 0.1);
+  assert.deepEqual(l.result, { rest: 0.1, peak: 0.42, at: FACTORY.at });
+  const { fire, reset } = levels(l.result); assert.ok(fire > 0.1 && fire < 0.42 && reset > 0.1 && reset < fire);
+  const held = learnFrom(0, 0.4, 0.8, 0.4, 0.4, 0.8, 0.4, 0.4, 0.8, 0.4).result; assert.equal(held.rest, 0.4); // a false zero at the start
+  assert.equal(learnFrom(0, 0.05, 0, 0.08, 0, 0.1, 0).pulls, 0); assert.equal(learnFrom(0, 1, 1, 0, 1, 0).result, null);
+});
+test('gun setup goes trigger, aim, fit, ignores steps out of order, and saves every change', () => {
+  const s = rig(), { g } = s, q = [0, 1, 0, 0], t = { rest: 0.1, peak: 0.5, at: 0.55 };
+  g.aligned('right', q); g.learned('right', t); assert.deepEqual([g.settings.align, g.settings.trigger], [{}, {}]);
+  g.align(); g.aligned('right', q); assert.equal(g.step, 'trigger'); g.learned('right', t); assert.equal(g.step, 'aim'); g.aligned('right', q); assert.equal(g.step, 'fit');
+  for (let i = 0; i < 50; i++) { g.nudge('right', 1, 0.01); g.weight('right', 0.05); }
+  assert.equal(g.settings.offset.right[1], CONFIG.input.offsetMax); assert.equal(g.settings.trigger.right.at, CONFIG.input.trigger.range[1]);
+  const saved = s.count('settings'); g.stop(); assert.equal(s.count('settings'), saved + 1);
+  assert.deepEqual(cleanSettings(JSON.parse(JSON.stringify(g.settings))), g.settings);
+  g.align(); g.forgetFit('right'); assert.deepEqual([g.settings.align, g.settings.offset, g.settings.trigger, g.step], [{}, {}, {}, 'trigger']);
+});
+test('gun setup cannot interrupt a timed run', () => { const s = toLive(rig({ drill: 'draw' })); s.g.align(); assert.equal(s.g.mode, 'playing'); });
+test('damaged gun setups are dropped', () => {
+  for (const [offset, trigger] of [[[0, 0, 9], { rest: 0, peak: 0.1, at: 0.5 }], [[0, NaN, 0], { rest: 0, peak: 1, at: 2 }], ['x', null], [[1, 2], { rest: -1, peak: 1, at: 0.5 }]]) {
+    const c = cleanSettings({ offset: { right: offset }, trigger: { right: trigger } }); assert.deepEqual([c.offset, c.trigger], [{}, {}]);
+  }
 });
 test('simulation: 500 sessions of random input never reach a broken state', () => {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, seen = new Set();

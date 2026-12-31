@@ -59,14 +59,7 @@ export class Menu extends Board {
   constructor(actions) { super(1024, 1024, 1.0); this.actions = actions; this.position.set(-1.3, 1.42, -1.3); this.lookAt(0, 1.42, 0); this.mount(0.92); this.home = this.position.clone(); }
   draw(game) {
     const { settings: s, mode } = game, a = this.actions, X = 56, W = 912;
-    if (mode === 'aligning') {
-      this.text('Align your grip', X, 112, 56, T.text, { weight: 750 });
-      ['Hold the controller like a pistol.', 'Close your eyes and point at the blue dot.', 'Pull the trigger to line the gun up with your hand.', 'Use the thumbstick for small corrections.'].forEach((line, i) => {
-        const y = 170 + i * 118; this.rect(X, y, W, 98, T.card); this.text(String(i + 1), X + 44, y + 62, 38, T.accent, { weight: 750, align: 'center' }); this.text(line, X + 88, y + 60, 32);
-      });
-      this.button('Reset', X, 850, 280, 118, a.resetAlign); this.button('Done', X + 304, 850, 608, 118, a.stop, { primary: true });
-      return;
-    }
+    if (mode === 'aligning') return game.step === 'fit' ? this.fit(X, W, a) : this.steps(X, W, game.step);
     this.text('Range', X, 100, 52, T.text, { weight: 750 });
     this.button('graphics', X + 456, 48, 456, 68, a.quality, { label: `Graphics: ${a.qualityName()}` });
     Object.entries(CONFIG.venues).forEach(([id, v], i) => this.button(id, X + i * 184, 134, 176, 76, () => a.configure({ venue: id }), { on: id === s.venue, label: v.name }));
@@ -76,10 +69,29 @@ export class Menu extends Board {
     else CONFIG.yards.forEach((y, i) => this.button(`${y} yd`, X + i * (w + gap), 670, w, 78, () => a.configure({ yards: y }), { on: y === s.yards }));
     this.button('Iron sights', X, 766, 296, 78, () => a.sight('irons'), { on: s.sight === 'irons' });
     this.button('Red dot', X + 308, 766, 296, 78, () => a.sight('dot'), { on: s.sight === 'dot' });
-    this.button('Align grip', X + 616, 766, 296, 78, a.align);
+    this.button('Set up gun', X + 616, 766, 296, 78, a.align);
     if (!game.timed) this.button('Clear target', X, 872, W, 104, a.clear, { primary: true });
     else if (mode === 'playing') this.button('Stop', X, 872, W, 104, a.stop, { primary: true });
     else this.button('Start', X, 872, W, 104, a.start, { primary: true });
+  }
+  /** Nothing to press here: until the gun is lined up, it may not even point forwards. */
+  steps(X, W, step) {
+    this.text('Set up your gun', X, 112, 56, T.text, { weight: 750 });
+    [['trigger', 'Pull the trigger three times', 'Pull all the way, then let go. The game learns your trigger.'], ['aim', 'Aim at the blue dot and pull', 'Hold it like a pistol. The gun lines up with your hand.'], ['fit', 'Check the fit', 'Move the gun if it does not sit where your hand is.']].forEach(([id, title, more], i) => {
+      const y = 190 + i * 200, on = id === step; this.rect(X, y, W, 176, on ? T.accent : T.card); const ink = on ? T.onAccent : T.text;
+      this.text(String(i + 1), X + 60, y + 106, 56, ink, { weight: 750, align: 'center' }); this.text(title, X + 120, y + 78, 40, ink, { weight: 700 }); this.text(more, X + 120, y + 126, 27, on ? T.onAccent : T.dim);
+    });
+    this.text('Works with a bare controller or one in a pistol handset.', X, 860, 30, T.dim);
+  }
+  fit(X, W, a) {
+    const step = CONFIG.input.offsetStep, w = (W - 24) / 3;
+    this.text('Check the fit', X, 104, 56, T.text, { weight: 750 });
+    this.text('Off target? Aim at the blue dot and pull again.', X, 156, 30, T.dim); this.text('The thumbstick makes small changes to the angle.', X, 196, 30, T.dim);
+    this.text('Move the gun', X, 270, 34, T.text, { weight: 650 });
+    [['Up', 1, 1], ['Forward', 2, -1], ['Left', 0, -1], ['Down', 1, -1], ['Back', 2, 1], ['Right', 0, 1]].forEach(([name, axis, way], i) => this.button(name, X + (i % 3) * (w + 12), 294 + Math.floor(i / 3) * 112, w, 100, () => a.nudge(axis, way * step)));
+    this.text('Trigger', X, 578, 34, T.text, { weight: 650 }); this.text(`Fires ${Math.round(a.fireAt() * 100)}% of the way through the pull`, X + W, 578, 28, T.dim, { align: 'right' });
+    this.button('Lighter', X, 602, W / 2 - 6, 100, () => a.weight(-CONFIG.input.trigger.step)); this.button('Heavier', X + W / 2 + 6, 602, W / 2 - 6, 100, () => a.weight(CONFIG.input.trigger.step));
+    this.button('Start over', X, 850, 280, 118, a.forgetFit); this.button('Done', X + 304, 850, 608, 118, a.stop, { primary: true });
   }
 }
 
@@ -158,6 +170,6 @@ export class Sign extends Board {
   draw({ note, rounds, run, mode }) {
     const colour = (mode === 'playing' && { standby: T.accent, live: T.good, false: T.bad }[run.state]) || T.text;
     this.rect(24, 36, 10, 72, colour, 5); this.text(note, 60, 94, 62, colour, { weight: 750 });
-    this.text(String(rounds), 736, 94, 62, rounds ? T.text : T.bad, { weight: 750, align: 'right' });
+    if (mode !== 'aligning') this.text(String(rounds), 736, 94, 62, rounds ? T.text : T.bad, { weight: 750, align: 'right' });
   }
 }

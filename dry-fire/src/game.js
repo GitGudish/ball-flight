@@ -3,14 +3,18 @@
 //   status {state, note}   shot {surface, hit, x, y, z, dist, last, live, fault}   empty   reload {ms}   reloaded   clear
 import { CONFIG, YARD } from './config.js';
 import { Emitter } from './events.js';
+import { FACTORY, validTrigger } from './trigger.js';
 import { Run, Trace, pullMovement, resolveShot } from './rules.js';
 
 /** Saved settings can be missing, old or damaged, so keep only what is still valid. */
 export function cleanSettings(raw) {
-  const s = raw && typeof raw === 'object' ? raw : {}, d = CONFIG.defaults, align = {}, best = {};
+  const s = raw && typeof raw === 'object' ? raw : {}, d = CONFIG.defaults, align = {}, offset = {}, trigger = {}, best = {}, most = CONFIG.input.offsetMax;
   for (const hand of ['left', 'right']) {
     const q = s.align?.[hand];
     if (Array.isArray(q) && q.length === 4 && q.every(Number.isFinite) && Math.abs(Math.hypot(...q) - 1) < 0.01) align[hand] = q;
+    const o = s.offset?.[hand], t = s.trigger?.[hand];
+    if (Array.isArray(o) && o.length === 3 && o.every((v) => Number.isFinite(v) && Math.abs(v) <= most)) offset[hand] = o;
+    if (validTrigger(t)) trigger[hand] = { rest: t.rest, peak: t.peak, at: t.at };
   }
   for (const [k, v] of Object.entries(s.best ?? {})) if (Number.isFinite(v) && v > 0) best[k] = v;
   const venue = Object.hasOwn(CONFIG.venues, s.venue) ? s.venue : d.venue, drill = CONFIG.drills.find((x) => x.id === s.drill);
@@ -19,7 +23,7 @@ export function cleanSettings(raw) {
     quality: s.quality === 'auto' || Object.hasOwn(CONFIG.quality, s.quality) ? s.quality : d.quality,
     yards: CONFIG.yards.includes(s.yards) ? s.yards : d.yards,
     sight: ['irons', 'dot'].includes(s.sight) ? s.sight : d.sight,
-    align, best,
+    align, offset, trigger, best, // the first three fit the gun to each hand
   };
 }
 
@@ -28,6 +32,7 @@ export class Game extends Emitter {
     super();
     this.settings = cleanSettings(saved); this.random = random; this.trace = new Trace();
     this.mode = 'idle'; // idle, playing or aligning
+    this.step = 'trigger'; // while aligning: trigger, then aim, then fit
     this.#fresh();
   }
   get drill() { return CONFIG.drills.find((d) => d.id === this.settings.drill); }
@@ -52,8 +57,24 @@ export class Game extends Emitter {
     this.emit('settings', this.settings); this.emit('setup', { drill: this.drill, targets: this.targets, venue: this.settings.venue }); this.emit('home');
     this.#status(this.timed ? 'Press Start' : 'Range is hot');
   }
-  setAlign(hand, q) { this.settings.align[hand] = q; this.emit('settings', this.settings); }
-  align() { this.mode = 'idle'; this.#fresh(); this.mode = 'aligning'; this.#status('Aim at the dot'); }
+  /** Fits the gun to your hand. The first two steps need no aiming, because in a handset the gun may start out pointing backwards. */
+  align() { if (this.busy) return; this.mode = 'aligning'; this.#fresh(); this.step = 'trigger'; this.pulled(0); }
+  pulled(n) { if (this.#on('trigger')) this.#status(`Pull trigger: ${n} of ${CONFIG.input.trigger.pulls}`); }
+  learned(hand, trigger) { if (this.#on('trigger')) { this.step = 'aim'; this.#fit('trigger', hand, trigger); this.#status('Aim at dot and pull'); } }
+  aligned(hand, q) { if (this.#on('aim') || this.#on('fit')) { this.step = 'fit'; this.#fit('align', hand, q); this.#status('Check the fit'); } }
+  /** Slide the gun in your hand. axis: 0 right, 1 up, 2 back. */
+  nudge(hand, axis, by) {
+    const o = [...(this.settings.offset[hand] ?? [0, 0, 0])], most = CONFIG.input.offsetMax;
+    o[axis] = Math.min(most, Math.max(-most, o[axis] + by)); this.#fit('offset', hand, o);
+  }
+  /** Fire later or sooner in the pull. */
+  weight(hand, by) {
+    const t = this.settings.trigger[hand] ?? FACTORY, [low, high] = CONFIG.input.trigger.range;
+    this.#fit('trigger', hand, { ...t, at: Math.min(high, Math.max(low, t.at + by)) });
+  }
+  forgetFit(hand) { for (const kind of ['align', 'offset', 'trigger']) delete this.settings[kind][hand]; this.emit('settings', this.settings); this.align(); }
+  #on(step) { return this.mode === 'aligning' && this.step === step; }
+  #fit(kind, hand, value) { this.settings[kind][hand] = value; this.emit('settings', this.settings); }
   start() {
     if (!this.timed) return;
     this.mode = 'playing'; this.#fresh(); this.run = new Run(this.drill, this.random);
@@ -62,6 +83,7 @@ export class Game extends Emitter {
   /** Safe to call at any time, in any mode. */
   stop(note = this.timed ? 'Press Start' : 'Range is hot') {
     if (this.mode === 'idle') return;
+    if (this.mode === 'aligning') this.emit('settings', this.settings); // keeps any thumbstick changes
     this.mode = 'idle'; this.wanted = null;
     if (!this.run?.over) this.run = null;
     this.#status(note);
