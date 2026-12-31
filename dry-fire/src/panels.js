@@ -1,0 +1,142 @@
+// The menu, the results board and the status sign. Each draws only when marked dirty, and at most one is drawn per frame.
+import { CanvasTexture, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, CircleGeometry, Vector3 } from 'three';
+import { CONFIG } from './config.js';
+import { box, merged } from './draw.js';
+
+const T = CONFIG.theme, FONT = 'Inter, Roboto, system-ui, sans-serif', INCH = 0.0254;
+
+class Board extends Group {
+  buttons = []; dirty = true; hover = null;
+  #inv = new Matrix4(); #o = new Vector3(); #d = new Vector3();
+  constructor(w, h, metres) {
+    super();
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    this.g = c.getContext('2d'); this.map = new CanvasTexture(c); this.map.colorSpace = SRGBColorSpace; this.map.anisotropy = 8;
+    Object.assign(this, { w, h, mw: metres, mh: (metres * h) / w });
+    this.add(new Mesh(new PlaneGeometry(this.mw, this.mh), new MeshBasicMaterial({ map: this.map, toneMapped: false, fog: false })));
+    this.cursor = new Mesh(new CircleGeometry(0.007, 20), new MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); this.cursor.visible = false; this.add(this.cursor);
+  }
+  /** A metal case, with an optional pole down to the floor. */
+  mount(pole = 0) {
+    const { mw, mh } = this, parts = [box('#1d2126', mw + 0.05, mh + 0.05, 0.03, 0, 0, -0.018), box('#f0b43c', mw + 0.05, 0.006, 0.032, 0, -mh / 2 - 0.022, -0.018)];
+    if (pole) parts.push(box('#2b3036', 0.06, pole, 0.05, 0, -mh / 2 - pole / 2, -0.05), box('#1a1d21', 0.4, 0.03, 0.3, 0, -mh / 2 - pole + 0.015, -0.05));
+    else for (const s of [-1, 1]) parts.push(box('#1a1d21', 0.015, 0.5, 0.015, s * mw * 0.4, mh / 2 + 0.25, -0.02));
+    this.add(merged(parts, new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 })));
+    this.updateMatrixWorld(true); this.#inv.copy(this.matrixWorld).invert();
+    return this;
+  }
+  /** The button under a ray, undefined for blank space, or null when the ray misses the board. */
+  aim(origin, dir) {
+    const o = this.#o.copy(origin).applyMatrix4(this.#inv), d = this.#d.copy(dir).transformDirection(this.#inv), t = -o.z / d.z;
+    const x = o.x + d.x * t, y = o.y + d.y * t, on = d.z < 0 && t > 0 && Math.abs(x) < this.mw / 2 && Math.abs(y) < this.mh / 2;
+    this.cursor.visible = on; if (!on) return null;
+    this.cursor.position.set(x, y, 0.003);
+    const px = (x / this.mw + 0.5) * this.w, py = (0.5 - y / this.mh) * this.h;
+    return this.buttons.find((b) => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
+  }
+  /** Returns true when a different button is now under the pointer. */
+  setHover(b) { const id = b?.id ?? null; if (id === this.hover) return false; this.hover = id; this.dirty = true; return id !== null; }
+  render(...data) { this.dirty = false; this.buttons = []; this.rect(0, 0, this.w, this.h, T.bg, 0); this.draw(...data); this.map.needsUpdate = true; }
+
+  rect(x, y, w, h, fill, r = 18) { const g = this.g; g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); }
+  text(s, x, y, size = 32, colour = T.text, { weight = 500, align = 'left' } = {}) { const g = this.g; g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; g.fillStyle = colour; g.fillText(s, x, y); return g.measureText(s).width; }
+  button(id, x, y, w, h, act, { on = false, primary = false, label = id, tag } = {}) {
+    const hot = this.hover === id, solid = primary || on;
+    this.rect(x, y, w, h, solid ? T.accent : hot ? T.hover : T.card, 16);
+    if (hot) { const g = this.g; g.strokeStyle = solid ? '#fff' : T.accent; g.lineWidth = 4; g.stroke(); }
+    const colour = solid ? T.onAccent : T.text, mid = y + h / 2 + 12;
+    if (tag) { this.text(label, x + 28, mid, 36, colour, { weight: 650 }); this.text(tag, x + w - 28, mid - 1, 30, solid ? T.onAccent : T.dim, { align: 'right' }); }
+    else this.text(label, x + w / 2, mid, primary ? 42 : 34, colour, { weight: primary ? 750 : 600, align: 'center' });
+    this.buttons.push({ id, x, y, w, h, act });
+  }
+}
+
+export class Menu extends Board {
+  constructor(actions) { super(1024, 1024, 1.0); this.actions = actions; this.position.set(-1.3, 1.42, -1.3); this.lookAt(0, 1.42, 0); this.mount(0.92); }
+  draw(game) {
+    const { settings: s, mode } = game, a = this.actions, X = 56, W = 912;
+    if (mode === 'aligning') {
+      this.text('Align your grip', X, 112, 56, T.text, { weight: 750 });
+      ['Hold the controller like a pistol.', 'Close your eyes and point at the blue dot.', 'Pull the trigger to line the gun up with your hand.', 'Use the thumbstick for small corrections.'].forEach((line, i) => {
+        const y = 170 + i * 118; this.rect(X, y, W, 98, T.card); this.text(String(i + 1), X + 44, y + 62, 38, T.accent, { weight: 750, align: 'center' }); this.text(line, X + 88, y + 60, 32);
+      });
+      this.button('Reset', X, 850, 280, 118, a.resetAlign); this.button('Done', X + 304, 850, 608, 118, a.stop, { primary: true });
+      return;
+    }
+    this.text('Choose a drill', X, 104, 52, T.text, { weight: 750 });
+    CONFIG.drills.forEach((d, i) => this.button(d.name, X, 140 + i * 92, W, 80, () => a.configure({ drill: d.id }), { on: d.id === s.drill, tag: d.tag }));
+    this.text('Distance in yards', X, 650, 28, T.dim);
+    const gap = 12, w = (W - gap * 5) / 6;
+    CONFIG.yards.forEach((y, i) => this.button(`${y} yd`, X + i * (w + gap), 668, w, 78, () => a.configure({ yards: y }), { on: y === s.yards, label: String(y) }));
+    this.button('Iron sights', X, 766, 296, 78, () => a.sight('irons'), { on: s.sight === 'irons' });
+    this.button('Red dot', X + 308, 766, 296, 78, () => a.sight('dot'), { on: s.sight === 'dot' });
+    this.button('Align grip', X + 616, 766, 296, 78, a.align);
+    if (!game.timed) this.button('Clear target', X, 872, W, 104, a.clear, { primary: true });
+    else if (mode === 'playing') this.button('Stop', X, 872, W, 104, a.stop, { primary: true });
+    else this.button('Start', X, 872, W, 104, a.start, { primary: true });
+  }
+}
+
+export class Results extends Board {
+  constructor() { super(1024, 1024, 1.0); this.position.set(1.3, 1.42, -1.3); this.lookAt(0, 1.42, 0); this.mount(0.92); }
+  draw(game) {
+    const X = 56, W = 912, { drill, run, lastShot } = game, shots = game.timed ? run?.shots ?? [] : game.practice, r = game.timed && shots.length ? run.result() : null;
+    this.text(drill.name, X, 104, 52, T.text, { weight: 750 }); this.text(`${game.settings.yards} yards`, X + W, 104, 34, T.dim, { align: 'right' });
+    const average = shots.length ? shots.reduce((n, s) => n + (s.hit?.points ?? 0), 0) / shots.length : 0;
+    const hero = game.timed ? r?.factor.toFixed(2) : shots.length ? average.toFixed(1) : null;
+    const w = this.text(hero ?? '–', X, 250, 140, hero ? T.text : T.line, { weight: 750 });
+    this.text(game.timed ? 'points per second' : 'points per shot', X + w + 24, 248, 32, T.dim);
+    if (game.best) { this.text('Best', X + W, 200, 28, T.dim, { align: 'right' }); this.text(game.best.toFixed(2), X + W, 248, 46, T.good, { weight: 700, align: 'right' }); }
+
+    const sec = (v) => (r ? v.toFixed(2) : '–'), split = r?.splits.length ? r.splits.reduce((a, b) => a + b) / r.splits.length : 0;
+    const stats = game.timed
+      ? [['First shot', sec(r?.first)], ['Total', sec(r?.time)], ['Split', split ? split.toFixed(2) : '–'], ['Points', r ? String(r.points) : '–', r?.misses && T.bad]]
+      : [['Shots', String(shots.length)], ['Centre hits', String(shots.filter((s) => s.hit?.points === 5).length)], ['Missed', String(shots.filter((s) => !s.hit).length)], ['Rounds', String(game.rounds)]];
+    stats.forEach(([k, v, colour], i) => { const x = X + i * 231; this.rect(x, 292, 219, 124, T.card); this.text(k, x + 22, 336, 28, T.dim); this.text(v, x + 22, 394, 46, colour || T.text, { weight: 700 }); });
+    if (game.timed) this.timeline(X, 440, W, 82, r ? shots : []);
+    const y = game.timed ? 546 : 440;
+    this.hits(X, y, 340, 968 - y, drill, shots); this.aim(X + 364, y, 548, 968 - y, lastShot, game.dist);
+  }
+  timeline(x, y, w, h, shots) {
+    this.rect(x, y, w, h, T.card); this.rect(x + 28, y + h / 2 - 2, w - 56, 4, T.line, 2);
+    const end = shots.at(-1)?.t; if (!end) { this.text('Your shots appear here in order', x + w / 2, y + h / 2 - 12, 26, T.dim, { align: 'center' }); return; }
+    for (const s of shots) this.rect(x + 28 + (s.t / end) * (w - 56) - 5, y + 18, 10, h - 36, s.hit ? (s.hit.points === 5 ? T.good : T.accent) : T.bad, 5);
+  }
+  hits(x, y, w, h, drill, shots) {
+    this.rect(x, y, w, h, T.card); const g = this.g, { targets } = drill, steel = targets[0].kind === 'plate', cy = y + h / 2;
+    const span = steel ? 1.8 : targets.length > 1 ? 2.5 : CONFIG.paper.w * 1.35, k = Math.min((w - 40) / span, (h - 50) / (steel ? 0.3 : CONFIG.paper.h));
+    targets.forEach((t, i) => {
+      const cx = x + w / 2 + t.x * k; g.strokeStyle = '#66717d'; g.lineWidth = 2;
+      if (steel) { g.beginPath(); g.arc(cx, cy, CONFIG.plate.radius * k, 0, 7); g.fillStyle = shots.some((s) => s.hit?.target === i) ? T.good : T.line; g.fill(); }
+      else for (const z of [...CONFIG.paper.zones].reverse()) { g.fillStyle = z.points === 5 ? '#4a4032' : z.points === 3 ? '#3a342b' : '#2d2a26'; g.beginPath(); g.rect(cx - (z.w * k) / 2, cy - (z.y + z.h / 2) * k, z.w * k, z.h * k); g.fill(); g.stroke(); }
+      if (!steel) for (const s of shots) if (s.hit?.target === i) { g.fillStyle = T.accent; g.beginPath(); g.arc(cx + s.hit.x * k, cy - s.hit.y * k, targets.length > 1 ? 4 : 7, 0, 7); g.fill(); }
+    });
+  }
+  aim(x, y, w, h, shot, dist) {
+    this.rect(x, y, w, h, T.card); const g = this.g, R = Math.min(120, h / 2 - 34), cx = x + w - R - 32, cy = y + h / 2, end = shot?.path.filter((p) => p.t <= 0).at(-1);
+    this.text('Trigger pull', x + 28, y + 56, 34, T.text, { weight: 650 });
+    if (!end) { this.text('Fire a shot to see', x + 28, y + 108, 28, T.dim); this.text('how steady it was', x + 28, y + 144, 28, T.dim); }
+    g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fillStyle = T.bg; g.fill(); g.strokeStyle = T.line; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(cx, cy, R / 2, 0, 7); g.stroke();
+    if (end) {
+      g.beginPath(); g.arc(cx, cy, R, 0, 7); g.clip(); g.lineWidth = 5; g.lineCap = 'round'; const k = R / (CONFIG.trace.view * dist); // same angle at every distance
+      for (let i = 1; i < shot.path.length; i++) {
+        const [a, b] = [shot.path[i - 1], shot.path[i]]; g.strokeStyle = b.t > 0 ? T.cool : b.t > -CONFIG.trace.pull ? T.bad : T.good;
+        g.beginPath(); g.moveTo(cx + (a.x - end.x) * k, cy - (a.y - end.y) * k); g.lineTo(cx + (b.x - end.x) * k, cy - (b.y - end.y) * k); g.stroke();
+      }
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, 7, 0, 7); g.fill();
+    }
+    g.restore(); if (!end) return;
+    if (shot.pull) { this.text(`${(shot.pull.size / INCH).toFixed(1)} in`, x + 28, y + 122, 56, T.text, { weight: 750 }); this.text(shot.pull.size > INCH / 10 ? shot.pull.direction : 'steady', x + 28, y + 160, 28, T.dim); }
+    [['Before', T.good], ['Pull', T.bad], ['After', T.cool]].forEach(([s, c], i) => { const ly = y + h - 112 + i * 38; this.rect(x + 28, ly - 16, 26, 8, c, 4); this.text(s, x + 68, ly, 26, T.dim); });
+  }
+}
+
+/** Hangs over the targets, so you never look away to know what to do next. */
+export class Sign extends Board {
+  constructor() { super(768, 144, 1.5); this.position.set(0, 2.42, -4.6); this.mount(); }
+  draw({ note, rounds, run, mode }) {
+    const colour = (mode === 'playing' && { standby: T.accent, live: T.good, false: T.bad }[run.state]) || T.text;
+    this.rect(24, 36, 10, 72, colour, 5); this.text(note, 60, 94, 62, colour, { weight: 750 });
+    this.text(String(rounds), 736, 94, 62, rounds ? T.text : T.bad, { weight: 750, align: 'right' });
+  }
+}

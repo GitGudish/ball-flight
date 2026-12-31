@@ -17,12 +17,20 @@ On a normal screen, aim with the mouse, click to shoot and press R to reload.
 
 ## Code
 
-- `src/rules.js`: targets, scoring, drills, timer and aim trace. Tested by `test/dry-fire.test.js`. Add a drill by adding an entry to `DRILLS`.
-- `src/gun.js`: the pistol, its sights and where its shots go.
-- `src/world.js`: the range, target models and menu panels.
+`game.js` holds the rules of play and emits events. Graphics, sound and vibration only listen to those events, and `main.js` connects them.
+
+- `src/config.js`: every tuning number, the drills and the colours. Add a drill by adding an entry to `drills`.
+- `src/game.js`, `src/rules.js`, `src/events.js`: game flow, scoring and the event bus. No graphics code, so they run in tests.
+- `src/input.js`: controller or mouse, turned into one gun pose, with smoothing and missed-tap recovery.
+- `src/gun.js`, `src/targets.js`, `src/range.js`, `src/effects.js`, `src/panels.js`: what you see. `src/draw.js` has their shared helpers.
 - `src/sound.js`: generated sounds.
-- `src/main.js`: headset input and game flow.
-- `vendor/`: three.js, MIT licence.
+- `vendor/three.min.js`: the parts of three.js 0.188 the game uses (MIT licence).
+
+Run `npm test` for the rules and a 500-session random-input simulation.
+
+To change which parts of three.js are included, edit `vendor/three.entry.js`, then run this in a folder where `three@0.188.0` and `esbuild` are installed, with a copy of that file:
+
+    npx esbuild three.entry.js --bundle --minify --format=esm --outfile=three.min.js
 
 ## Contributing
 
@@ -31,4 +39,4 @@ Everything here is original. Please don't add code, art, stage designs, names or
 ## Limits
 
 - Shots are timed to the nearest display frame, about 0.01 s, and the beep has a small sound delay that is not corrected.
-- There is no recoil, and bullets fly in a straight line.
+- The recoil you see is only visual and never moves your aim. Bullets fly in a straight line.

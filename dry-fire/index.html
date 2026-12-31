@@ -6,28 +6,34 @@
 <title>Dry Fire Range</title>
 <link rel="icon" href="data:,">
 <style>
-  body { margin: 0; overflow: hidden; background: #101316; color: #e6eaee; font: 17px/1.5 system-ui, sans-serif; }
-  canvas { position: fixed; inset: 0; touch-action: none; }
-  #intro { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; background: #101316d9; overflow: auto; padding: 24px; }
+  body { margin: 0; overflow: hidden; background: #08090b; color: #f3f5f7; font: 17px/1.55 Inter, Roboto, system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; touch-action: none; cursor: none; }
+  #intro { position: fixed; inset: 0; z-index: 1; overflow: auto; display: flex; background: linear-gradient(90deg, #08090bf5 0 25%, #08090b99 60%, #08090b33); }
   #intro[hidden] { display: none; }
-  main { max-width: 34rem; }
-  h1 { font-size: 2.2rem; margin: 0 0 .4rem; }
-  button { font: 600 1.05rem system-ui, sans-serif; padding: .8rem 1.4rem; margin: .4rem .6rem .4rem 0; border: 0; border-radius: 10px; background: #2c343d; color: #fff; cursor: pointer; }
-  #vr:enabled { background: #e8b73a; color: #17130a; }
-  button:disabled { opacity: .6; cursor: default; }
-  #error { color: #ff8a70; }
+  main { max-width: 27rem; margin: auto 0; padding: 32px clamp(24px, 7vw, 96px); }
+  h1 { font-size: clamp(2.6rem, 6vw, 4rem); line-height: 1; letter-spacing: -.03em; margin: 0 0 1rem; }
+  p { margin: 0 0 1rem; color: #c3ccd5; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 1.75rem 0; }
+  button { font: 650 1.05rem/1 inherit; font-family: inherit; padding: 1rem 1.5rem; border: 1px solid #3d4854; border-radius: 12px; background: #1c2229; color: #f3f5f7; cursor: pointer; }
+  button:hover:enabled { background: #2a323c; }
+  button:focus-visible { outline: 3px solid #6fb6ff; outline-offset: 3px; }
+  #vr:enabled { background: #f0b43c; border-color: #f0b43c; color: #1a1406; }
+  #vr:hover:enabled { background: #ffc85a; }
+  button:disabled { color: #9aa6b2; cursor: default; }
+  .safety { border-top: 1px solid #313a45; padding-top: 1rem; font-size: .95rem; }
+  .safety strong { color: #f0b43c; }
+  #error { color: #ff7d66; } #error:empty { display: none; }
 </style>
-<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.min.js" } }</script>
 </head>
 <body>
 <div id="intro"><main>
   <h1>Dry Fire Range</h1>
-  <p>Free pistol practice in VR. Aim at the menu on your left and pull the trigger to choose a drill.</p>
-  <button id="vr" disabled>Checking for a headset</button>
-  <button id="screen">Try it on this screen</button>
+  <p>Free pistol practice in VR. Aim at the menu on your left and pull the trigger to pick a drill.</p>
+  <div class="actions"><button id="vr" disabled>Checking for a headset</button><button id="screen">Try it on this screen</button></div>
   <p id="error" role="alert"></p>
-  <p><strong>Use a VR controller only, never a real gun.</strong> You can't see the room or the people in it while wearing a headset. Clear the space around you first.</p>
-  <p>On a normal screen, aim with the mouse, click to shoot and press R to reload.</p>
+  <p class="safety"><strong>Use a VR controller only, never a real gun.</strong> You can't see the room or the people in it while wearing a headset. Clear the space around you first.</p>
+  <p class="safety">On a normal screen, aim with the mouse, click to shoot and press R to reload.</p>
 </main></div>
 <script type="module" src="src/main.js"></script>
 </body>
