@@ -39,6 +39,7 @@
     </div>
     <button id="openPlan" data-i="right" hidden><b>Hole plan</b><small id="planNext"></small></button>
     <p id="hint"></p>
+    <button id="nearSlopes" hidden>See green slopes</button>
     <div id="putt" hidden>
       <h2 id="puttTitle"></h2><p id="puttNote"></p>
       <div id="puttAsk">
@@ -155,7 +156,7 @@
   <svg id="greenMap" role="img" aria-label="Slope map of the green, with arrows pointing downhill"></svg>
   <dl id="puttRead" class="metrics"></dl>
   <div class="scale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><span>0%</span><span>1%</span><span>2%</span><span>3%</span><span>4%</span><span>5%+</span></div>
-  <p class="fine">Arrows point downhill, and you play in from the bottom. From a 2018 USGS aerial survey, so small ripples and later changes to the green won’t show.</p>
+  <p id="greenNote" class="fine"></p>
 </dialog>
 
 <dialog id="cardDlg">

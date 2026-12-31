@@ -3,8 +3,7 @@ import { YD, MPH, DT, clubShot, flight, matchFinish } from './physics.js';
 import { distance, bearing, offset, toLocal } from './geo.js';
 import { state, save, learn } from './store.js';
 import { hazards, layUp, greenFrom } from './plan.js';
-import { slopesFor, slopeAt, putt } from './green.js';
-import { SLOPES } from './slopes.js';
+import { loadSlopes, slopesFor, slopeAt, putt } from './green.js';
 import { start, nudgeScore, nudgePutts, toPar, called, totals } from './card.js';
 import { upright } from './upright.js';
 import { findCourse, findPlaces, knownPlaces, holeAt, inside } from './course.js';
@@ -121,6 +120,8 @@ function drawReady() {
   if (n && ok) $('hint').textContent = `${queue[0].place && !RANGE ? 'Ball placed from the video. ' : ''}${RANGE ? 'Set the target distance and club.' : 'Check ball, target and club.'}`;
   drawAhead();
   drawPutt();
+  $('nearSlopes').hidden = !$('openPlan').hidden || !$('putt').hidden || Boolean(queue.length) || !looseGreen();
+  fetchSlopes();
   $('hint').hidden = !$('hint').textContent;
   $('yards').hidden ||= !ok;
   $('goLive').disabled = Boolean(n && !ok); $('noVideo').disabled = !ok; // the camera works without a place on the map
@@ -534,21 +535,30 @@ $('planPrev').onclick = planStep(-1); $('planNextHole').onclick = planStep(1);
 // ---------- Green slopes ----------
 const STEPS = ['#dcebfb', '#b6d5f8', '#84b9f3', '#519ced', '#2370cd', '#0f4a96']; // under 1%, 2%, ... 5% and over
 const FLAT = 0.004; // two surveys of the same greens differ by about this much
-const greenMap = (h) => (RANGE || state.comp || !h ? null : slopesFor(SLOPES, h.line.at(-1)));
+const greenAt = (p) => (RANGE || state.comp || !p ? null : slopesFor(p));
+const greenMap = (h) => greenAt(h?.line.at(-1));
+// Fetch what is near, then show the buttons that depend on it.
+function fetchSlopes() {
+  if (RANGE) return;
+  const places = [...(state.course?.holes || []).map((h) => h.line.at(-1)), state.ball, state.target].filter(Boolean);
+  if (places.length) loadSlopes(places).then((fresh) => { if (fresh && !shot) drawReady(); });
+}
 const spots = {}; // where ball and hole were put, by course and hole
 let reading = null;
+// i: a hole of the course, or -1 for the green under the target or ball where no holes are mapped.
 function openGreen(i) {
-  const h = state.course.holes[i], pin = h.line.at(-1), g = greenMap(h), brg = bearing(h.line.at(-2), pin);
-  const ring = state.course.areas.find((a) => a.kind === 'green' && inside(pin, a.line)).line;
-  const spot = spots[`${state.course.name}/${h.ref}`] ||= {};
-  spot.hole ||= pin;
-  if (i === state.hole && state.ball && slopeAt(g, state.ball) && inside(state.ball, ring)) {
+  const h = state.course?.holes[i], g = h ? greenMap(h) : looseGreen(), pin = h ? h.line.at(-1) : g.at, ring = g.line;
+  const from = h ? h.line.at(-2) : state.ball && !inside(state.ball, ring) ? state.ball : offset(pin, 0, 0, -50), brg = bearing(from, pin);
+  const spot = spots[`${g.at.lat},${g.at.lng}`] ||= {};
+  spot.hole ||= inside(pin, ring) ? pin : g.at;
+  if ((!h || i === state.hole) && state.ball && slopeAt(g, state.ball) && inside(state.ball, ring)) {
     if (spot.from !== state.ball) { spot.from = state.ball; spot.ball = state.ball; } // GPS moved it
   }
-  spot.ball ||= offset(pin, brg, 0, -5);
+  spot.ball ||= [5, 3, 1.5].map((d) => offset(spot.hole, brg, 0, -d)).find((p) => inside(p, ring)) || g.at;
   if (distance(spot.ball, spot.hole) < 1) spot.hole = offset(spot.ball, brg, 0, 4);
   reading = { g, brg, ring, spot };
-  $('greenTitle').textContent = `Hole ${h.ref} green`;
+  $('greenTitle').textContent = h ? `Hole ${h.ref} green` : 'Green';
+  $('greenNote').textContent = `Arrows point downhill, and you play in from the bottom. From a ${g.year ? `${g.year} ` : ''}USGS aerial survey, so small ripples and later changes won’t show.${g.changed ? ' An older survey shows a different shape, so this green may have been rebuilt.' : ''}`;
   const at = ring.map((p) => toLocal(pin, brg, p)), xs = at.map((p) => p.x), ys = at.map((p) => p.y);
   const box = { x: Math.min(...xs) - 1.5, y: Math.min(...ys) - 1.5, w: Math.max(...xs) - Math.min(...xs) + 3, h: Math.max(...ys) - Math.min(...ys) + 3 };
   Object.assign(reading, { box, at: (p) => { const q = toLocal(pin, brg, p); return { x: q.x - box.x, y: box.h - (q.y - box.y) }; }, back: (x, y) => offset(pin, brg, x + box.x, box.h - y + box.y) });
@@ -599,6 +609,8 @@ function readPutt() {
   };
   svg.onpointerup = svg.onpointercancel = () => { held = null; };
 }
+const looseGreen = () => greenAt(state.target) || greenAt(state.ball);
+$('nearSlopes').onclick = () => openGreen(-1);
 $('planSlopes').onclick = () => openGreen(planned);
 $('puttSlopes').onclick = () => openGreen(state.hole);
 
@@ -1318,7 +1330,7 @@ if (state.pending) {
 if (!RANGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Problem reports ----------
-const VERSION = '2026-12-31d';
+const VERSION = '2026-12-31e';
 const faults = [];
 addEventListener('error', (e) => { faults.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); faults.splice(0, faults.length - 5); });
 addEventListener('unhandledrejection', (e) => { faults.push(String(e.reason?.message || e.reason)); faults.splice(0, faults.length - 5); });
