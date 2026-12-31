@@ -1,5 +1,5 @@
 // Keeps the app and any map you have already looked at available without signal.
-const APP = 'app-v20', TILES = 'tiles-v1', SLOPES = 'slopes-v1', MAX_TILES = 1500;
+const APP = 'app-v21', TILES = 'tiles-v1', SLOPES = 'slopes-v1', MAX_TILES = 1500;
 const FILES = ['./', 'index.html', 'style.css', 'icon.svg', 'manifest.webmanifest', 'vendor/leaflet.css', 'vendor/leaflet.js',
   ...['app', 'physics', 'camera', 'detect', 'fit', 'geo', 'store', 'course', 'known', 'upright', 'card', 'plan', 'green', 'live', 'clip', 'reader'].map((f) => `src/${f}.js`)];
 

@@ -1330,7 +1330,7 @@ if (state.pending) {
 if (!RANGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Problem reports ----------
-const VERSION = '2026-12-31e';
+const VERSION = '2026-12-31f';
 const faults = [];
 addEventListener('error', (e) => { faults.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); faults.splice(0, faults.length - 5); });
 addEventListener('unhandledrejection', (e) => { faults.push(String(e.reason?.message || e.reason)); faults.splice(0, faults.length - 5); });

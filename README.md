@@ -26,7 +26,7 @@ Tap "Find my course" at the course. The app uses GPS to find it, draws the holes
 
 ### Green slopes
 
-"See slopes" shows how a green falls and what a line from ball to hole meets. `slopes/` holds the greens of Southern California, filed by location so that only those nearby are fetched. They were made ahead of time from the free USGS aerial LiDAR by the scripts in `tools/`, which explain how to add another area.
+"See slopes" shows how a green falls and what a line from ball to hole meets. `slopes/` holds the mapped greens of the United States, filed by location so that only those nearby are fetched. They were made ahead of time from the free USGS aerial LiDAR by the scripts in `tools/`, which explain how to add another area.
 
 ### Competition mode
 

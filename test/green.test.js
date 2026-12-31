@@ -45,7 +45,7 @@ test('every stored green is sound and filed where it will be looked for', () => 
     assert.equal(k, `${Math.floor(Math.floor(g.at.lat / 0.05 + 1e-9) * 0.05 + 1e-9)}/${Math.floor(g.at.lat / 0.05 + 1e-9)}_${Math.floor(g.at.lng / 0.05 + 1e-9)}.json`);
     assert.equal(g.e.length, g.n.length); assert.equal(g.e.length % g.cols, 0);
     assert.ok(on >= 8 && g.line.length > 2 && (!g.year || g.year > 2005), `${k}: ${on}`);
-    assert.ok(distance(g.at, g.line[0]) < 80, k);
+    assert.ok(distance(g.at, g.line[0]) < 120, k);
   }
   assert.ok(count > 1000, String(count));
 });

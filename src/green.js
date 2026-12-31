@@ -35,7 +35,7 @@ export async function loadSlopes(places) {
 }
 // The surveyed green that `p` is on, or just beside.
 export function slopesFor(p, list = [...files.values()].flat()) {
-  const near = list.filter((g) => distance(g.at, p) < 60);
+  const near = list.filter((g) => distance(g.at, p) < 120);
   return near.find((g) => inside(p, g.line)) || near.filter((g) => distance(g.at, p) < 15).sort((a, b) => distance(a.at, p) - distance(b.at, p))[0] || null;
 }
 
