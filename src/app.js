@@ -558,7 +558,7 @@ function openGreen(i) {
   if (distance(spot.ball, spot.hole) < 1) spot.hole = offset(spot.ball, brg, 0, 4);
   reading = { g, brg, ring, spot };
   $('greenTitle').textContent = h ? `Hole ${h.ref} green` : 'Green';
-  $('greenNote').textContent = `Arrows point downhill, and you play in from the bottom. From a ${g.year} USGS aerial survey, so small ripples and later changes won’t show.${g.changed ? ' An older survey shows a different shape, so this green may have been rebuilt.' : ''}`;
+  $('greenNote').textContent = `Arrows point downhill, and you play in from the bottom. From a ${g.year ? `${g.year} ` : ''}USGS aerial survey, so small ripples and later changes won’t show.${g.changed ? ' An older survey shows a different shape, so this green may have been rebuilt.' : ''}`;
   const at = ring.map((p) => toLocal(pin, brg, p)), xs = at.map((p) => p.x), ys = at.map((p) => p.y);
   const box = { x: Math.min(...xs) - 1.5, y: Math.min(...ys) - 1.5, w: Math.max(...xs) - Math.min(...xs) + 3, h: Math.max(...ys) - Math.min(...ys) + 3 };
   Object.assign(reading, { box, at: (p) => { const q = toLocal(pin, brg, p); return { x: q.x - box.x, y: box.h - (q.y - box.y) }; }, back: (x, y) => offset(pin, brg, x + box.x, box.h - y + box.y) });

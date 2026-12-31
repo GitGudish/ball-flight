@@ -8,7 +8,7 @@ const key = (p) => `${Math.floor(p.lat / CELL + 1e-9)}_${Math.floor(p.lng / CELL
 
 // One stored green: a = centre, r = outline in tenths of a metre east and north of it, x y = first
 // grid point, c = columns, d = spacing in metres, s = rise east then north per point in 0.2% steps,
-// t = survey year, w = 1 when an older survey shows a different shape.
+// t = survey year if known, w = 1 when an older survey shows a different shape.
 export function unpack({ a, r, x, y, c, d, s, t, w }) {
   const at = { lat: a[0], lng: a[1] }, raw = atob(s), n = raw.length / 2;
   const read = (i) => { const v = (raw.charCodeAt(i) << 24) >> 24; return v === OFF ? null : v / 500; };
@@ -17,16 +17,19 @@ export function unpack({ a, r, x, y, c, d, s, t, w }) {
   return { at, line, x0: x, y0: y, cols: c, step: d, year: t, changed: Boolean(w), e: Array.from({ length: n }, (_, i) => read(i)), n: Array.from({ length: n }, (_, i) => read(n + i)) };
 }
 
-let index = null;
-const files = new Map(); // key: greens there, or a promise of them
-const get = async (f) => { const r = await fetch(new URL(`../slopes/${f}.json`, import.meta.url)); if (!r.ok) throw new Error(`slopes ${r.status}`); return r.json(); };
+const files = new Map(); // key: greens there; empty where none are surveyed
+const get = async (k) => {
+  const r = await fetch(new URL(`../slopes/${Math.floor(k.split('_')[0] * CELL + 1e-9)}/${k}.json`, import.meta.url));
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(`slopes ${r.status}`);
+  return r.json();
+};
 // Fetches the greens around these places. True if any were new.
 export async function loadSlopes(places) {
-  try { index ||= new Set(await get('index')); } catch { return false; }
   const want = new Set(places.flatMap((p) => [[-20, -20], [-20, 20], [20, -20], [20, 20]].map(([x, y]) => key(offset(p, 0, x, y)))));
-  const got = await Promise.all([...want].filter((k) => index.has(k) && !files.has(k)).map(async (k) => {
+  const got = await Promise.all([...want].filter((k) => !files.has(k)).map(async (k) => {
     files.set(k, []); // not asked for twice
-    try { files.set(k, (await get(k)).map(unpack)); return true; } catch { files.delete(k); return false; }
+    try { const l = await get(k); files.set(k, l.map(unpack)); return l.length > 0; } catch { files.delete(k); return false; }
   }));
   return got.some(Boolean);
 }

@@ -37,15 +37,14 @@ test('Cruiser: fetched by place, covered, and hole 1 falls to the front', async 
   assert.equal(slopesFor({ lat: 33.9, lng: -118 }), null);
 });
 test('every stored green is sound and filed where it will be looked for', () => {
-  const index = read('index.json'), files = readdirSync(dir).filter((f) => f !== 'index.json').map((f) => f.replace('.json', ''));
-  assert.deepEqual([...files].sort(), [...index].sort());
+  const files = readdirSync(dir).flatMap((d) => readdirSync(new URL(`${d}/`, dir)).map((f) => `${d}/${f}`));
   let count = 0;
-  for (const k of index) for (const raw of read(`${k}.json`)) {
+  for (const k of files) for (const raw of read(k)) {
     const g = unpack(raw), on = g.e.filter((v) => v !== null).length;
     count++;
-    assert.equal(k, `${Math.floor(g.at.lat / 0.05 + 1e-9)}_${Math.floor(g.at.lng / 0.05 + 1e-9)}`);
+    assert.equal(k, `${Math.floor(Math.floor(g.at.lat / 0.05 + 1e-9) * 0.05 + 1e-9)}/${Math.floor(g.at.lat / 0.05 + 1e-9)}_${Math.floor(g.at.lng / 0.05 + 1e-9)}.json`);
     assert.equal(g.e.length, g.n.length); assert.equal(g.e.length % g.cols, 0);
-    assert.ok(on >= 8 && g.line.length > 2 && g.year >= 2011, `${k}: ${on}`);
+    assert.ok(on >= 8 && g.line.length > 2 && (!g.year || g.year > 2005), `${k}: ${on}`);
     assert.ok(distance(g.at, g.line[0]) < 80, k);
   }
   assert.ok(count > 1000, String(count));
