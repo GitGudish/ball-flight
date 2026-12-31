@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findCourse, findPlaces, knownPlaces, parseCourse, parsePlaces, holeAt, inside } from '../src/course.js';
+import { findCourse, findPlaces, knownPlaces, parseCourse, parsePlaces, holeAt, otherTee, inside } from '../src/course.js';
 import { distance, offset } from '../src/geo.js';
+import { KNOWN } from '../src/known.js';
 import { overpass, places, O } from './course-data.js';
 
 const at = (x, y) => offset(O, 0, x, y);
@@ -77,4 +78,31 @@ test('a course opened once reopens without the map service', async () => {
     assert.deepEqual((await findPlaces(at(0, 5))).map((p) => p.name), ['Pine Test GC']);
     await assert.rejects(findCourse(at(900, 5), 'Next Door Links'));
   } finally { globalThis.fetch = real; delete globalThis.localStorage; }
+});
+
+test('walking a course in order never shows a hole out of order', () => {
+  // The walk from Cruiser's 1st green to its 2nd tee passes the 9th tee.
+  for (const { name, holes } of KNOWN) {
+    const seen = [0];
+    let was = 0;
+    const walk = (a, b) => {
+      const n = Math.max(1, Math.ceil(distance(a, b) / 4));
+      for (let k = 0; k <= n; k++) {
+        const i = holeAt(holes, { lat: a.lat + ((b.lat - a.lat) * k) / n, lng: a.lng + ((b.lng - a.lng) * k) / n }, was);
+        if (i !== was) { was = i; seen.push(i); }
+      }
+    };
+    holes.forEach((h, i) => {
+      h.line.slice(1).forEach((p, k) => walk(h.line[k], p));
+      if (holes[i + 1]) walk(h.line.at(-1), holes[i + 1].line[0]);
+    });
+    assert.deepEqual(seen, holes.map((h, i) => i), name);
+  }
+});
+
+test('offers another hole at its tee, but not the next one or this one', () => {
+  const { holes } = KNOWN[0];
+  assert.equal(otherTee(holes, holes[8].line[0], 0), 8);
+  assert.equal(otherTee(holes, holes[1].line[0], 0), -1);
+  assert.equal(otherTee(holes, holes[0].line[0], 0), -1);
 });

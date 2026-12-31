@@ -123,19 +123,25 @@ export function toLine(p, line) {
 }
 
 const TEE = 35, ON = 80; // metres
+const teesNear = (holes, p) => holes.map((h, i) => ({ i, d: distance(p, h.line[0]) })).filter((t) => t.d < TEE).sort((a, b) => a.d - b.d);
 // Which hole someone standing at `p` is playing, given the one they were on (-1 if none).
-// Crossing another tee in the middle of a hole does not count as starting it.
+// Once a round is going it only ever moves to the next hole in order: the walk from one hole
+// to the next often passes other tees, and those must not count.
 export function holeAt(holes, p, was = -1) {
-  const tees = holes.map((h, i) => ({ i, d: distance(p, h.line[0]) })).filter((t) => t.d < TEE).sort((a, b) => a.d - b.d);
   const now = holes[was];
-  if (now) {
-    const near = toLine(p, now.line);
-    if (near < ON && distance(p, now.line[now.line.length - 1]) > 120) return was;
-    // After a green the next hole in order is the likeliest of two tees side by side.
-    const next = tees.find((t) => t.i === (was + 1) % holes.length) || tees.find((t) => t.i !== was);
-    if (next) return next.i;
-    if (near < ON) return was;
-  } else if (tees.length) return tees[0].i;
-  const lines = holes.map((h, i) => ({ i, d: toLine(p, h.line) })).sort((a, b) => a.d - b.d);
-  return lines[0]?.d < ON ? lines[0].i : was;
+  if (!now) {
+    const tee = teesNear(holes, p)[0];
+    if (tee) return tee.i;
+    const [line] = holes.map((h, i) => ({ i, d: toLine(p, h.line) })).sort((a, b) => a.d - b.d);
+    return line?.d < ON ? line.i : -1;
+  }
+  const next = (was + 1) % holes.length, tee = distance(p, holes[next].line[0]);
+  const green = distance(p, now.line[now.line.length - 1]), near = toLine(p, now.line);
+  if (near < ON && green > 120) return was; // still playing it
+  return tee < TEE && tee < green ? next : was; // the next tee can be beside the green being putted
+}
+// Another hole whose tee they are at, out of order. Worth offering, never worth assuming.
+export function otherTee(holes, p, was) {
+  const tee = teesNear(holes, p)[0];
+  return !tee || tee.i === was || tee.i === (was + 1) % holes.length ? -1 : tee.i;
 }

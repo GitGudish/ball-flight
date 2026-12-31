@@ -6,7 +6,7 @@ import { hazards, layUp, greenFrom } from './plan.js';
 import { loadSlopes, slopesFor, slopeAt, putt } from './green.js';
 import { start, nudgeScore, nudgePutts, toPar, called, totals } from './card.js';
 import { upright } from './upright.js';
-import { findCourse, findPlaces, knownPlaces, holeAt, inside } from './course.js';
+import { findCourse, findPlaces, knownPlaces, holeAt, otherTee, inside } from './course.js';
 import { makeCamera, ballBox } from './camera.js';
 import { track, fitPoints } from './fit.js';
 import { Live, findBlobs } from './live.js';
@@ -264,7 +264,8 @@ function goHole(d) {
 }
 // Tee or, when the player is already out on the hole, where they are; aiming at the green.
 function openHole(i, at = null) {
-  state.hole = i; state.range = null;
+  state.hole = i; state.range = null; state.holeSet = Date.now();
+  arriving = pausing = null; $('otherHole').hidden = true;
   const { line } = state.course.holes[i];
   state.ball = at || line[0]; state.target = line[line.length - 1];
   persist(); drawCourse();
@@ -278,16 +279,30 @@ $('holeName').onclick = () => { state.course = null; state.hole = -1; persist();
 // Moves to the next hole once the player has stood at its tee for a few seconds.
 const freshMe = () => me && Date.now() - me.at < 60000 && me.acc < 50;
 let arriving = null; // { i, since }
+let pausing = null; // { i, since, at }: standing still at a tee that is out of order
+let settling = null; // the ball put at an arriving player's feet, until they reach the tee
 function followHole() {
   const holes = state.course?.holes;
   if (!holes?.length || !freshMe() || shot || queue.length || !$('liveView').hidden) return;
-  const i = holeAt(holes, me, state.hole);
+  // After a few hours it is another round, which can start on any hole.
+  const was = Date.now() - (state.holeSet || 0) < 4 * 36e5 ? state.hole : -1, i = holeAt(holes, me, was);
+  if (state.ball && state.ball === settling && i === state.hole) {
+    const tee = holes[i].line[0];
+    if (distance(me, tee) < distance(state.ball, tee)) { state.ball = settling = pt(me); persist(); drawReady(); }
+  }
+  const other = was < 0 ? -1 : otherTee(holes, me, was);
+  if (other < 0) { pausing = null; $('otherHole').hidden = true; }
+  else if (pausing?.i !== other || distance(me, pausing.at) > 12) { pausing = { i: other, since: Date.now(), at: pt(me) }; $('otherHole').hidden = true; }
+  else if (Date.now() - pausing.since > 12000) {
+    $('otherHole').textContent = `At hole ${holes[other].ref}’s tee? Switch to it`; $('otherHole').hidden = false;
+    $('otherHole').onclick = () => openHole(other, pt(me));
+  }
   if (i === state.hole || i < 0) { arriving = null; return; }
   if (arriving?.i !== i) { arriving = { i, since: Date.now() }; return; }
   if (Date.now() - arriving.since < 8000) return;
-  arriving = null;
-  openHole(i, pt(me));
-  toast(`Now on hole ${holes[i].ref}.`);
+  const left = holes[state.hole], unscored = left && was >= 0 && tracked(left.ref) && !round()?.holes[left.ref];
+  openHole(i, pt(me)); settling = state.ball;
+  toast(`Now on hole ${holes[i].ref}.${unscored ? ` Hole ${left.ref} has no score yet: tap the scorecard to add it.` : ''}`);
 }
 const NEAR = { course: 150, range: 60 }; // metres from the edge that still count as being there
 async function busy(work) {
@@ -1331,7 +1346,7 @@ if (state.pending) {
 if (!RANGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Problem reports ----------
-const VERSION = '2026-12-31g';
+const VERSION = '2026-12-31h';
 const faults = [];
 addEventListener('error', (e) => { faults.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); faults.splice(0, faults.length - 5); });
 addEventListener('unhandledrejection', (e) => { faults.push(String(e.reason?.message || e.reason)); faults.splice(0, faults.length - 5); });
