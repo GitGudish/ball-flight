@@ -24,6 +24,14 @@ Tap "Find my course" at the course. The app uses GPS to find it, draws the holes
 
 "Hole plan" lists front, middle and back of the green, the reach and carry of each mapped bunker and water hazard, and where to lay up to leave a chosen distance. The arrows look ahead to other holes from their tees. The numbers on the map are carries. The logic is in `src/plan.js`.
 
+### Green slopes
+
+"See slopes" shows how a green falls and what a line from ball to hole meets. The data is in `src/slopes.js`, made ahead of time from the free USGS aerial LiDAR by `tools/slopes.py`, and so far covers Cruiser only.
+
+### Competition mode
+
+A switch in Settings that turns off green slopes, camera tracking, saved videos, flight numbers and club averages, none of which a player may use during a round under Rule 4.3. Distances and the scorecard stay. Events can have stricter rules of their own.
+
 ### Keeping score
 
 Once a tracked shot finishes on the green, the app asks for your putts and works out the score: tracked shots plus putts. Add penalties, or shots you didn't track, with **Change score** or the **Scorecard** button. **Finish round** files the card under Past rounds. The logic is in `src/card.js`.

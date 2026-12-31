@@ -3,6 +3,8 @@ import { YD, MPH, DT, clubShot, flight, matchFinish } from './physics.js';
 import { distance, bearing, offset, toLocal } from './geo.js';
 import { state, save, learn } from './store.js';
 import { hazards, layUp, greenFrom } from './plan.js';
+import { slopesFor, slopeAt, putt } from './green.js';
+import { SLOPES } from './slopes.js';
 import { start, nudgeScore, nudgePutts, toPar, called, totals } from './card.js';
 import { upright } from './upright.js';
 import { findCourse, findPlaces, knownPlaces, holeAt, inside } from './course.js';
@@ -114,7 +116,7 @@ function drawReady() {
     : !target ? 'Now tap your target on the map.' : '';
   const n = queue.length;
   $('goLive').textContent = n ? `Trace video ${done + 1}${done + n > 1 ? ` of ${done + n}` : ''}` : 'Track live';
-  $('addVideos').hidden = $('noVideo').hidden = Boolean(n);
+  $('addVideos').hidden = Boolean(n || state.comp); $('noVideo').hidden = Boolean(n);
   $('skipVideo').hidden = !n;
   if (n && ok) $('hint').textContent = `${queue[0].place && !RANGE ? 'Ball placed from the video. ' : ''}${RANGE ? 'Set the target distance and club.' : 'Check ball, target and club.'}`;
   drawAhead();
@@ -242,7 +244,7 @@ function drawCourse() {
   $('holeNav').hidden = !c;
   $('findCourse').hidden = RANGE || Boolean(c);
   const label = RANGE ? 'Range version: no GPS or course maps' : state.range ? `Range: ${state.range.name}` : c?.name;
-  $('courseName').textContent = label || ''; $('courseName').hidden = !label;
+  $('courseName').textContent = [state.comp && 'Competition mode', label].filter(Boolean).join(' · '); $('courseName').hidden = !$('courseName').textContent;
   if (!c) return;
   // The picture already shows the turf, so over it only the greens are traced.
   // Without one the whole course is drawn, so it still works with no signal.
@@ -386,6 +388,8 @@ function drawShot(moveFinish = true) {
   $('atBall').classList.toggle('primary', !confirmed);
   $('saveShot').classList.toggle('primary', Boolean(confirmed || shot.at || onRange()));
   drawProfile(r);
+  // These describe the flight, which a player may not look at during a competition.
+  $('profile').toggleAttribute('hidden', Boolean(state.comp)); $('rMetrics').hidden = $('rMore').parentElement.hidden = Boolean(state.comp);
 }
 
 const hang = (r) => (r.path.length - 1) * DT;
@@ -445,7 +449,7 @@ function storeShot(r, source, { from, target, finish, confirmed, at }) {
   at ||= Date.now();
   const c = club(), here = Boolean(from && target), brg = here && bearing(from, target), put = (p) => offset(from, brg, p.x, p.y);
   const end = here ? finish || put(r.finish) : null;
-  const learned = confirmed && learn(c, r.carry / YD);
+  const learned = confirmed && !state.comp && learn(c, r.carry / YD);
   state.shots.push({
     at, club: c.name, hole: state.course?.holes[state.hole]?.ref ?? null, course: state.course?.name || null,
     round: live && round()?.id, source, confirmed, speed: r.shot.speed, vla: r.shot.vla, hla: r.shot.hla, hang: hang(r), descent: r.path.descent, carry: r.carry, total: r.total, side: r.finish.x, apex: r.apex,
@@ -466,6 +470,7 @@ $('saveShot').onclick = () => {
   const learned = storeShot(shot.result, shot.source, { ...shot, finish: pt(finishPin.getLatLng()) });
   nextVideo();
   closeShot();
+  if (learned) drawClubs();
   if (!queue.length) toast(learned && Math.round(c.carry) !== before ? `Saved. Your usual ${c.name} carry is now ${fmt(c.carry * YD)} ${unit()}.` : 'Shot saved.');
 };
 $('noVideo').onclick = () => {
@@ -503,6 +508,7 @@ function drawPlan() {
   $('planFrom').textContent = now && state.ball !== h.line[0] && distance(state.ball, h.line[0]) > 20 ? 'From your ball' : 'From the tee';
   $('planGreen').replaceChildren(...[['Front', green.front], ['Middle', green.middle], ['Back', green.back]].map(([k, v]) =>
     el('div', {}, el('dt', { textContent: k }), el('dd', {}, v === null ? '–' : fmt(v), el('small', { textContent: v === null ? '' : ` ${unit()}` })))));
+  $('planSlopes').hidden = !greenMap(h);
   $('layBox').hidden = !lay && (h.par === 3 || green.middle < 150 * YD);
   $('leaves').replaceChildren(...all.map((n) => {
     const b = el('button', { textContent: n });
@@ -524,6 +530,77 @@ function drawPlan() {
 }
 const planStep = (d) => () => { const n = state.course.holes.length; planned = (planned + d + n) % n; drawPlan(); };
 $('planPrev').onclick = planStep(-1); $('planNextHole').onclick = planStep(1);
+
+// ---------- Green slopes ----------
+const STEPS = ['#dcebfb', '#b6d5f8', '#84b9f3', '#519ced', '#2370cd', '#0f4a96']; // under 1%, 2%, ... 5% and over
+const FLAT = 0.004; // two surveys of the same greens differ by about this much
+const greenMap = (h) => (RANGE || state.comp || !h ? null : slopesFor(SLOPES, h.line.at(-1)));
+const spots = {}; // where ball and hole were put, by course and hole
+let reading = null;
+function openGreen(i) {
+  const h = state.course.holes[i], pin = h.line.at(-1), g = greenMap(h), brg = bearing(h.line.at(-2), pin);
+  const ring = state.course.areas.find((a) => a.kind === 'green' && inside(pin, a.line)).line;
+  const spot = spots[`${state.course.name}/${h.ref}`] ||= {};
+  spot.hole ||= pin;
+  if (i === state.hole && state.ball && slopeAt(g, state.ball) && inside(state.ball, ring)) {
+    if (spot.from !== state.ball) { spot.from = state.ball; spot.ball = state.ball; } // GPS moved it
+  }
+  spot.ball ||= offset(pin, brg, 0, -5);
+  if (distance(spot.ball, spot.hole) < 1) spot.hole = offset(spot.ball, brg, 0, 4);
+  reading = { g, brg, ring, spot };
+  $('greenTitle').textContent = `Hole ${h.ref} green`;
+  const at = ring.map((p) => toLocal(pin, brg, p)), xs = at.map((p) => p.x), ys = at.map((p) => p.y);
+  const box = { x: Math.min(...xs) - 1.5, y: Math.min(...ys) - 1.5, w: Math.max(...xs) - Math.min(...xs) + 3, h: Math.max(...ys) - Math.min(...ys) + 3 };
+  Object.assign(reading, { box, at: (p) => { const q = toLocal(pin, brg, p); return { x: q.x - box.x, y: box.h - (q.y - box.y) }; }, back: (x, y) => offset(pin, brg, x + box.x, box.h - y + box.y) });
+  const outline = ring.map((p) => { const q = reading.at(p); return `${q.x.toFixed(2)},${q.y.toFixed(2)}`; }).join(' ');
+  let cells = '', arrows = '';
+  for (let y = 0; y < box.h; y += 0.5) for (let x = 0; x < box.w; x += 0.5) {
+    const s = slopeAt(g, reading.back(x + 0.25, y + 0.25));
+    if (s) cells += `<rect x="${x}" y="${y}" width=".52" height=".52" fill="${STEPS[Math.min(5, Math.floor(Math.hypot(s.e, s.n) * 100))]}"/>`;
+  }
+  for (let y = 1.5; y < box.h; y += 3) for (let x = 1.5; x < box.w; x += 3) {
+    const p = reading.back(x, y), s = inside(p, ring) && slopeAt(g, p), size = s && Math.hypot(s.e, s.n);
+    if (!size || size < FLAT) continue;
+    const turn = (Math.atan2(-s.e, -s.n) - brg) * 180 / Math.PI, len = Math.min(1.15, 0.5 + size * 18);
+    arrows += `<path transform="translate(${x} ${y}) rotate(${turn.toFixed(0)})" d="M0 ${len}V${-len}M-.42 ${-len + 0.5}L0 ${-len}L.42 ${-len + 0.5}"/>`;
+  }
+  const svg = $('greenMap');
+  svg.setAttribute('viewBox', `0 0 ${box.w.toFixed(2)} ${box.h.toFixed(2)}`);
+  svg.innerHTML = `<defs><clipPath id="turf"><polygon points="${outline}"/></clipPath></defs><g clip-path="url(#turf)">${cells}</g><polygon class="edge" points="${outline}"/><g class="down">${arrows}</g>`
+    + '<line id="puttLine"/><g id="cup"><circle class="grab" r="2.6"/><circle r=".75" class="hole"/><path d="M0 0V-3.4L2 -2.6L0 -1.8"/></g><g id="dot"><circle class="grab" r="2.6"/><circle r=".75" class="ball"/></g>';
+  readPutt();
+  if (!$('greenDlg').open) $('greenDlg').showModal();
+}
+function readPutt() {
+  const { g, spot, at } = reading, a = at(spot.ball), b = at(spot.hole), r = putt(g, spot.ball, spot.hole);
+  $('dot').setAttribute('transform', `translate(${a.x} ${a.y})`); $('cup').setAttribute('transform', `translate(${b.x} ${b.y})`);
+  for (const [k, v] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) $('puttLine').setAttribute(k, v);
+  const pc = (v) => `${(Math.abs(v) * 100).toFixed(1)}%`, ft = state.units === 'yd';
+  const rows = r ? [
+    ['Distance', `${Math.round(ft ? r.length / 0.3048 : r.length)}`, ft ? ' ft' : ' m'],
+    [Math.abs(r.up) < FLAT ? 'Up or down' : r.up > 0 ? 'Uphill' : 'Downhill', Math.abs(r.up) < FLAT ? 'Level' : pc(r.up), ''],
+    [Math.abs(r.right) < FLAT ? 'Left or right' : r.right > 0 ? 'Falls left' : 'Falls right', Math.abs(r.right) < FLAT ? 'Level' : pc(r.right), ''],
+  ] : [];
+  $('puttRead').replaceChildren(...rows.map(([k, v, u]) => el('div', {}, el('dt', { textContent: k }), el('dd', {}, v, el('small', { textContent: u })))));
+}
+{
+  const svg = $('greenMap');
+  let held = null;
+  const where = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  svg.onpointerdown = (e) => {
+    const p = where(e), far = (k) => { const q = reading.at(reading.spot[k]); return Math.hypot(q.x - p.x, q.y - p.y); };
+    held = far('ball') < far('hole') ? 'ball' : 'hole';
+    svg.setPointerCapture(e.pointerId); svg.onpointermove(e);
+  };
+  svg.onpointermove = (e) => {
+    if (!held) return;
+    const p = where(e), q = reading.back(p.x, p.y);
+    if (inside(q, reading.ring)) { reading.spot[held] = q; readPutt(); }
+  };
+  svg.onpointerup = svg.onpointercancel = () => { held = null; };
+}
+$('planSlopes').onclick = () => openGreen(planned);
+$('puttSlopes').onclick = () => openGreen(state.hole);
 
 // ---------- Scorecard ----------
 const holeNow = () => state.course?.holes[state.hole];
@@ -568,6 +645,7 @@ function drawPutt() {
   }
   if (!on) return;
   $('hint').textContent = '';
+  $('puttSlopes').hidden = Boolean(e) || !greenMap(h); $('notYet').hidden = Boolean(e);
   $('puttAsk').hidden = Boolean(e); $('puttDone').hidden = !e;
   if (!e) { $('puttTitle').textContent = 'How many putts?'; $('puttNote').textContent = `On the green in ${n}.`; return; }
   const last = state.hole === state.course.holes.length - 1;
@@ -1209,6 +1287,7 @@ function numberField(input, get, set) {
   };
 }
 function drawSettings() {
+  $('comp').checked = Boolean(state.comp);
   $('units').value = state.units;
   numberField($('camHeight'), () => +state.camHeight.toFixed(2), (v) => { state.camHeight = v; state.autoHeight = false; });
   numberField($('fov'), () => state.fov, (v) => { state.fov = v; });
@@ -1219,9 +1298,18 @@ function drawSettings() {
   }));
 }
 $('units').onchange = () => { state.units = $('units').value; persist(); drawSettings(); drawRings(); if (shot) drawShot(); else drawReady(); };
+// Competition mode turns off what Rule 4.3 does not let a player use during a round: slopes, and
+// reading a shot's flight or adjusting to it. Distances and the score stay.
+function applyComp() {
+  $('goLive').hidden = $('openShots').hidden = Boolean(state.comp);
+  $('noVideo').textContent = state.comp ? 'Mark shot' : 'No camera';
+  $('noVideo').classList.toggle('primary', Boolean(state.comp)); $('noVideo').classList.toggle('tile', !state.comp);
+  if (state.comp) { queue = []; done = 0; }
+}
+$('comp').onchange = () => { state.comp = $('comp').checked; persist(); applyComp(); drawCourse(); if (shot) drawShot(); else drawReady(); };
 $('openSettings').onclick = () => { drawSettings(); $('settingsDlg').showModal(); };
 
-drawClubs(); drawCourse(); drawPast(); drawReady();
+applyComp(); drawClubs(); drawCourse(); drawPast(); drawReady();
 if (RANGE) { $('locate').hidden = true; drawRings(); frameRange(); }
 if (state.pending) {
   const { shot: s, error, source, ...rest } = state.pending;
@@ -1230,7 +1318,7 @@ if (state.pending) {
 if (!RANGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Problem reports ----------
-const VERSION = '2026-12-31c';
+const VERSION = '2026-12-31d';
 const faults = [];
 addEventListener('error', (e) => { faults.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); faults.splice(0, faults.length - 5); });
 addEventListener('unhandledrejection', (e) => { faults.push(String(e.reason?.message || e.reason)); faults.splice(0, faults.length - 5); });

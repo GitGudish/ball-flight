@@ -4,7 +4,7 @@ const KEY = 'ball-flight-v1';
 const defaults = {
   clubs: CLUBS.map((c) => ({ ...c, n: 0 })),
   club: 'Driver', camHeight: 1.5, autoHeight: true, aim: { x: 0.5, y: 0.54 }, box: null, fov: 65, units: 'yd',
-  leave: 100, shots: [], round: null, rounds: [], pending: null, ball: null, target: null, course: null, range: null, hole: -1, view: null,
+  comp: false, leave: 100, shots: [], round: null, rounds: [], pending: null, ball: null, target: null, course: null, range: null, hole: -1, view: null,
 };
 export const state = structuredClone(defaults);
 try { Object.assign(state, JSON.parse(localStorage.getItem(KEY)) || {}); } catch { /* start fresh */ }

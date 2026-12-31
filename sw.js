@@ -1,7 +1,7 @@
 // Keeps the app and any map you have already looked at available without signal.
-const APP = 'app-v18', TILES = 'tiles-v1', MAX_TILES = 1500;
+const APP = 'app-v19', TILES = 'tiles-v1', MAX_TILES = 1500;
 const FILES = ['./', 'index.html', 'style.css', 'icon.svg', 'manifest.webmanifest', 'vendor/leaflet.css', 'vendor/leaflet.js',
-  ...['app', 'physics', 'camera', 'detect', 'fit', 'geo', 'store', 'course', 'known', 'upright', 'card', 'plan', 'live', 'clip', 'reader'].map((f) => `src/${f}.js`)];
+  ...['app', 'physics', 'camera', 'detect', 'fit', 'geo', 'store', 'course', 'known', 'upright', 'card', 'plan', 'green', 'slopes', 'live', 'clip', 'reader'].map((f) => `src/${f}.js`)];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(APP).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== APP && k !== TILES).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
