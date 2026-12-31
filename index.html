@@ -126,6 +126,14 @@
   <p>Not listed? Close this and tap your ball and target on the map.</p>
 </dialog>
 
+<dialog id="gpsDlg">
+  <header><h2>Location is off</h2><button class="round" data-i="close" data-close aria-label="Close"></button></header>
+  <p>The app needs it to find your course and measure your shots.</p>
+  <ol id="gpsSteps"></ol>
+  <div class="actions"><button id="gpsRetry" class="primary">Try again</button></div>
+  <div id="gpsCourses"></div>
+</dialog>
+
 <dialog id="cardDlg">
   <header><h2 id="cardTitle">Scorecard</h2><button class="round" data-i="close" data-close aria-label="Close"></button></header>
   <dl id="cardTotals" class="metrics"></dl>

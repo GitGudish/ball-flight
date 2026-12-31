@@ -4,7 +4,7 @@ import { distance, bearing, offset, toLocal } from './geo.js';
 import { state, save, learn } from './store.js';
 import { start, nudgeScore, nudgePutts, toPar, called, totals } from './card.js';
 import { upright } from './upright.js';
-import { findCourse, findPlaces, holeAt, inside } from './course.js';
+import { findCourse, findPlaces, knownPlaces, holeAt, inside } from './course.js';
 import { makeCamera, ballBox } from './camera.js';
 import { track, fitPoints } from './fit.js';
 import { Live, findBlobs } from './live.js';
@@ -109,7 +109,7 @@ function drawReady() {
   if (g) { $('front').firstChild.textContent = fmt(g[0]); $('back').firstChild.textContent = fmt(g[1]); }
   $('toTarget').textContent = ok ? fmt(distance(ball, target)) : '–';
   $('toTargetLabel').textContent = !ok ? 'to target' : `${unit()} to ${g ? 'middle' : 'target'}`;
-  $('hint').textContent = !ball ? 'Tap the map where your ball is, or use GPS.'
+  $('hint').textContent = !ball ? 'Find your course, or tap the map where your ball is. Track live works without either.'
     : !target ? 'Now tap your target on the map.' : '';
   const n = queue.length;
   $('goLive').textContent = n ? `Trace video ${done + 1}${done + n > 1 ? ` of ${done + n}` : ''}` : 'Track live';
@@ -118,7 +118,8 @@ function drawReady() {
   if (n && ok) $('hint').textContent = `${queue[0].place && !RANGE ? 'Ball placed from the video. ' : ''}${RANGE ? 'Set the target distance and club.' : 'Check ball, target and club.'}`;
   drawPutt();
   $('hint').hidden = !$('hint').textContent;
-  $('goLive').disabled = $('noVideo').disabled = !ok;
+  $('yards').hidden ||= !ok;
+  $('goLive').disabled = Boolean(n && !ok); $('noVideo').disabled = !ok; // the camera works without a place on the map
 }
 
 // Nearest and furthest edge of the green along the line of play, when the target is on it.
@@ -147,35 +148,68 @@ let day = new Date().toDateString(), whole = false; // whose shots the map shows
 function drawPast() {
   pastLayer.clearLayers();
   const hole = state.course?.holes[state.hole]?.ref;
-  for (const s of state.shots.filter((s) => new Date(s.at).toDateString() === day && (whole || !hole || s.hole === hole))) {
+  for (const s of state.shots.filter((s) => s.finish && new Date(s.at).toDateString() === day && (whole || !hole || s.hole === hole))) {
     L.polyline(s.path.map(ll), { color: '#fff', weight: 1.5, opacity: 0.6, interactive: false }).addTo(pastLayer);
     L.circleMarker(ll(s.finish), { radius: 3.5, stroke: false, fillColor: '#fff', fillOpacity: 0.9, interactive: false }).addTo(pastLayer);
   }
 }
 
 // ---------- GPS ----------
-let me = null, geoError = null;
-if (!RANGE && 'geolocation' in navigator) {
-  navigator.geolocation.watchPosition((p) => {
+let me = null, geoError = null, watch = null;
+// A blocked watch never recovers, so each new request starts a fresh one.
+function startGPS() {
+  if (RANGE || !('geolocation' in navigator)) return;
+  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  geoError = null;
+  watch = navigator.geolocation.watchPosition((p) => {
     const first = !me;
-    me = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: p.timestamp };
+    me = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: Date.now() };
     geoError = null;
     mePin.setLatLng(ll(me)).addTo(map);
     if (first && !state.ball) map.setView(ll(me), 17);
     followHole();
   }, (e) => { geoError = e; }, { enableHighAccuracy: true, maximumAge: 2000 });
 }
-function here() {
-  if (!me) {
-    toast(geoError?.code === 1 ? 'Location is blocked for this site. Allow it in your browser settings, or place the marker by hand.' : 'Still waiting for GPS. Try again in a moment, or place the marker by hand.');
-    return null;
-  }
-  if (Date.now() - me.at > 60000) { toast('The last GPS fix is over a minute old. Wait for a new one, or place the marker by hand.'); return null; }
+// Phones show the location question best when it answers a tap. Start without one only when
+// it is already allowed, or a round is under way.
+if (state.course || state.range || state.pending) startGPS();
+else navigator.permissions?.query({ name: 'geolocation' }).then((p) => { if (p.state === 'granted' && watch === null) startGPS(); }, () => {});
+// Phones can drop the watch while the app is out of sight.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && watch !== null) startGPS(); });
+
+const blocked = () => geoError?.code === 1;
+// Waits for a position, asking for permission if need be.
+async function fix(wait = 12000) {
+  const recent = () => me && Date.now() - me.at < 60000;
+  if (recent()) return;
+  if (watch === null || geoError) startGPS();
+  for (const end = Date.now() + wait; !recent() && !blocked() && Date.now() < end;) await new Promise((r) => setTimeout(r, 100));
+}
+async function here(b) {
+  if (b.disabled) return null;
+  b.disabled = true;
+  try { await fix(); } finally { b.disabled = false; }
+  if (blocked()) { locationHelp(); return null; }
+  if (!me || Date.now() - me.at > 60000) { toast('No GPS signal yet. Try again in a moment, or place the marker by hand.'); return null; }
   if (me.acc > 15) toast(`GPS is only good to about ${fmt(me.acc)} ${unit()} right now. Drag the marker if it looks off.`);
   return pt(me);
 }
-$('locate').onclick = () => {
-  const p = here();
+// What to do when location is blocked, and the courses that open without it.
+function locationHelp() {
+  const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // iPads call themselves Macs
+  $('gpsSteps').replaceChildren(...(apple ? [
+    'Open the iPhone Settings app, then Privacy & Security, then Location Services. Turn it on.',
+    'In the list below it, tap Safari Websites. Choose While Using the App and turn on Precise Location.',
+    'If Safari still blocks it, open the page menu left of the address, then Website Settings, and set Location to Allow.',
+    'Come back here and tap Try again. When Safari asks, tap Allow.',
+  ] : ['Allow location for this site in your browser’s settings.', 'Come back here and tap Try again.']).map((t) => el('li', { textContent: t })));
+  const known = knownPlaces({ lat: 0, lng: 0 }, Infinity);
+  $('gpsCourses').replaceChildren(...(known.length ? [el('h3', { textContent: 'Open without location' })] : []), ...known.map((p) => placeButton(p.name, 'Golf course', () => { $('gpsDlg').close(); busy(() => openCourse(p, null)); })));
+  $('gpsDlg').showModal();
+}
+$('gpsRetry').onclick = () => location.reload(); // Safari only asks again on a fresh page
+$('locate').onclick = async () => {
+  const p = await here($('locate'));
   if (!p) return;
   state.ball = p; persist(); drawReady();
   map.setView(ll(p), Math.max(17, map.getZoom()));
@@ -252,9 +286,12 @@ async function busy(work) {
     toast('Couldn’t reach the course map service. You can still tap your target on the map.');
   } finally { b.disabled = false; b.textContent = 'Find my course'; }
 }
-$('findCourse').onclick = () => {
+$('findCourse').onclick = async () => {
+  const b = $('findCourse');
+  if (b.disabled) return;
+  if (!freshMe()) { b.disabled = true; b.textContent = 'Finding you…'; await fix(); b.disabled = false; b.textContent = 'Find my course'; }
   const gps = freshMe() ? pt(me) : null;
-  if (!gps && map.getZoom() < 10) return toast(geoError?.code === 1 ? 'Location is blocked for this site. Allow it in your browser settings, or zoom the map in to your course.' : 'Still waiting for GPS. Try again in a moment, or zoom the map in to your course.');
+  if (!gps && map.getZoom() < 10) return blocked() ? locationHelp() : toast('No GPS signal yet. Try again in a moment, or zoom the map in to your course.');
   return busy(async () => {
     const at = gps || pt(map.getCenter()), places = await findPlaces(at);
     const courses = places.filter((p) => !p.range && p.away <= NEAR.course), ranges = places.filter((p) => p.range && p.away <= NEAR.range);
@@ -264,13 +301,13 @@ $('findCourse').onclick = () => {
   });
 };
 const howFar = (m) => (m < 30 ? 'you’re here' : state.units === 'yd' ? `${(m / 1609.34).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`);
+function placeButton(name, note, go) {
+  const b = el('button', { className: 'place' }, el('b', { textContent: name }), el('small', { textContent: note }));
+  b.dataset.i = 'right'; b.onclick = go;
+  return b;
+}
 function choosePlace(places, gps) {
-  const button = (name, note, go) => {
-    const b = el('button', { className: 'place' }, el('b', { textContent: name }), el('small', { textContent: note }));
-    b.dataset.i = 'right';
-    b.onclick = () => { $('placesDlg').close(); go(); };
-    return b;
-  };
+  const button = (name, note, go) => placeButton(name, note, () => { $('placesDlg').close(); go(); });
   const here = gps && places[0]?.away < NEAR.course;
   $('placesNote').textContent = !places.length ? 'No courses or ranges are mapped within about 9 miles.'
     : here ? 'More than one place matches where you are.' : `You don’t seem to be on a course. These are the closest to ${gps ? 'you' : 'the middle of the map'}.`;
@@ -382,7 +419,7 @@ function confirmFinish(p, how, moveFinish = true) {
 }
 finishPin.on('drag', () => confirmFinish(pt(finishPin.getLatLng()), 'marker', false));
 finishPin.on('dragend', () => { if (shot.confirmed) keepPending(); drawShot(); });
-$('atBall').onclick = () => { const p = here(); if (p && confirmFinish(p, 'gps')) keepPending(); };
+$('atBall').onclick = async () => { const was = shot, p = await here($('atBall')); if (p && shot && shot === was && confirmFinish(p, 'gps')) keepPending(); };
 
 function closeShot() {
   shot = null; state.pending = null; persist();
@@ -398,18 +435,18 @@ $('discard').onclick = () => { nextVideo(); closeShot(); };
 function storeShot(r, source, { from, target, finish, confirmed, at }) {
   const live = !at; // not from a saved video
   at ||= Date.now();
-  const c = club(), brg = bearing(from, target), put = (p) => offset(from, brg, p.x, p.y);
-  const end = finish || put(r.finish);
+  const c = club(), here = Boolean(from && target), brg = here && bearing(from, target), put = (p) => offset(from, brg, p.x, p.y);
+  const end = here ? finish || put(r.finish) : null;
   const learned = confirmed && learn(c, r.carry / YD);
   state.shots.push({
     at, club: c.name, hole: state.course?.holes[state.hole]?.ref ?? null, course: state.course?.name || null,
     round: live && round()?.id, source, confirmed, speed: r.shot.speed, vla: r.shot.vla, hla: r.shot.hla, hang: hang(r), descent: r.path.descent, carry: r.carry, total: r.total, side: r.finish.x, apex: r.apex,
-    from, finish: end,
-    path: r.path.filter((_, i) => i % 40 === 0 || i === r.path.length - 1).map(put),
+    from: here ? from : null, finish: end,
+    path: here ? r.path.filter((_, i) => i % 40 === 0 || i === r.path.length - 1).map(put) : [],
   });
   const scored = live && round()?.holes[holeNow()?.ref];
   if (scored) scored.score++; // it was not finished after all
-  if (!onRange()) state.ball = end; // play on from here
+  if (here && !onRange()) state.ball = end; // play on from here
   day = new Date(at).toDateString();
   persist(); drawPast();
   return learned;
@@ -556,9 +593,10 @@ let traced = null; // { result, still, aim, ball, at } once a flight has been fo
 let clipOn = false;
 const clip = new Clip($('cam'));
 const source = () => (clipOn ? clip : live);
+const placed = () => Boolean(state.ball && state.target); // or only the camera's numbers
 const view = (W, H, aim = state.aim, camHeight = state.camHeight) => ({
   width: W, height: H, fov: state.fov, camHeight,
-  targetDist: distance(state.ball, state.target), target: { x: aim.x * W, y: aim.y * H },
+  targetDist: placed() ? distance(state.ball, state.target) : 200 * YD, target: { x: aim.x * W, y: aim.y * H },
 });
 let painting = 0;
 const live = new Live($('cam'), {
@@ -656,10 +694,10 @@ $('goLive').onclick = async () => {
   $('liveView').hidden = false;
   drawSetup();
   traced = null; paint();
-  if (!RANGE) watchTilt(); else $('tilt').hidden = true;
-  try { await live.start(); } catch (e) {
+  $('tilt').hidden = true;
+  try { await live.start(); if (!RANGE) watchTilt(); } catch (e) {
     closeLive();
-    toast(e.name === 'NotAllowedError' ? RANGE ? 'No camera yet. If you just allowed it, tap Track live again. If not, open this page in Safari rather than the Claude app.' : 'Camera or microphone is blocked. Allow both in your browser settings to track shots.'
+    toast(e.name === 'NotAllowedError' ? RANGE ? 'No camera yet. If you just allowed it, tap Track live again. If not, open this page in Safari rather than the Claude app.' : 'Camera or microphone is blocked. In Safari, open the page menu left of the address, then Website Settings, and allow both. Then reload.'
       : e.name === 'NotFoundError' ? 'No camera and microphone found on this device.' : 'The camera couldn’t start. Close other apps using it and try again.');
   }
 };
@@ -727,6 +765,7 @@ async function analyse(strike) {
 function reveal(result, still) {
   traced = { result, still, at: performance.now() };
   say('traced');
+  $('vMap').hidden = !placed();
   if (clipOn) { $('vAgain').hidden = true; $('vManual').hidden = false; }
   $('vTitle').textContent = `${fmt(result.total)} ${unit()}, ${sideText(result.finish.x)}`;
   $('vHelp').textContent = `Estimated from ${result.matches.length} ${clipOn && clip.points.length ? 'taps' : 'frames'}. ${clipOn ? 'If the line is wrong, tap the ball yourself.' : ''}`;
@@ -1037,6 +1076,7 @@ function drawShots() {
       el('span', { textContent: `${sideText(s.side)}${s.confirmed ? '' : ' · estimated'}` }), el('strong', { textContent: `${fmt(s.total)} ${unit()}` }));
     show.dataset.i = 'right';
     show.onclick = () => {
+      if (!s.finish) return toast('This shot was tracked without a place on the map.');
       $('shotsDlg').close();
       day = new Date(s.at).toDateString(); whole = true; drawPast();
       frame([s.from, s.finish], bearing(s.from, s.finish));
@@ -1073,7 +1113,7 @@ $('exportShots').onclick = () => {
   const lines = state.shots.map((s) => {
     const cam = s.source === 'camera';
     return [new Date(s.at).toISOString(), cell(s.club), cell(s.hole ?? ''), s.source, s.confirmed || '', cam ? num(s.speed) : '', cam ? num(s.vla) : '', cam ? num(s.hla) : '',
-      num(s.carry), num(s.total), num(s.side), num(s.apex), num(s.hang), num(s.descent), num(s.finish.lat, 6), num(s.finish.lng, 6)].join(',');
+      num(s.carry), num(s.total), num(s.side), num(s.apex), num(s.hang), num(s.descent), num(s.finish?.lat, 6), num(s.finish?.lng, 6)].join(',');
   });
   const text = [cols.join(','), ...lines].join('\n');
   if (RANGE) {
@@ -1128,7 +1168,7 @@ if (state.pending) {
 if (!RANGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Problem reports ----------
-const VERSION = '2026-12-28b';
+const VERSION = '2026-12-31';
 const faults = [];
 addEventListener('error', (e) => { faults.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); faults.splice(0, faults.length - 5); });
 addEventListener('unhandledrejection', (e) => { faults.push(String(e.reason?.message || e.reason)); faults.splice(0, faults.length - 5); });
