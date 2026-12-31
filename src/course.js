@@ -75,7 +75,7 @@ const apart = (a, b) => distance(a.holes[0].line[0], b.holes[0].line[0]);
 export function knownPlaces(at, radius = 15000) {
   return [...KNOWN, ...saved()].map((c) => {
     const l = [...c.holes, ...c.areas].flatMap((x) => x.line);
-    return { range: false, name: c.name, away: Math.max(0, Math.min(...l.map((p) => distance(at, p))) - 60), centre: middle(l) };
+    return { range: false, name: c.name, mappedAs: c.mappedAs, away: Math.max(0, Math.min(...l.map((p) => distance(at, p))) - 60), centre: middle(l) };
   }).filter((p) => p.away <= radius);
 }
 
@@ -85,7 +85,7 @@ export async function findPlaces(at, radius = 15000) {
   try {
     mapped = parsePlaces(await ask(`[out:json][timeout:25];(nwr["leisure"="golf_course"]${near};nwr["golf"="driving_range"]${near};nwr["leisure"="golf_driving_range"]${near};);out tags bb;`), at);
   } catch (e) { if (!known.length) throw e; }
-  const have = new Set(known.map((p) => p.name));
+  const have = new Set(known.flatMap((p) => [p.name, p.mappedAs]));
   return [...known, ...mapped.filter((p) => p.range || !have.has(p.name))].sort((a, b) => a.away - b.away);
 }
 

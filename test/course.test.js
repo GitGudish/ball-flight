@@ -106,3 +106,14 @@ test('offers another hole at its tee, but not the next one or this one', () => {
   assert.equal(otherTee(holes, holes[1].line[0], 0), -1);
   assert.equal(otherTee(holes, holes[0].line[0], 0), -1);
 });
+
+test('Destroyer is built in with eighteen holes that match its scorecard', () => {
+  const { holes, areas } = KNOWN.find((c) => c.name.endsWith('Destroyer'));
+  assert.deepEqual(holes.map((h) => h.par), [4, 4, 5, 4, 4, 5, 4, 4, 3, 4, 3, 4, 5, 4, 3, 4, 3, 5]);
+  const blue = [371, 332, 532, 375, 366, 570, 407, 391, 182, 371, 180, 368, 516, 422, 167, 444, 221, 565];
+  holes.forEach((h, i) => { // measured from the middle of the tees, so a little under the back ones
+    const yd = h.line.slice(1).reduce((s, p, k) => s + distance(h.line[k], p), 0) / 0.9144;
+    assert.ok(yd > blue[i] - 35 && yd < blue[i] + 15, `hole ${h.ref}: ${Math.round(yd)}`);
+    assert.ok(areas.some((a) => a.kind === 'green' && inside(h.line.at(-1), a.line)), `green ${h.ref}`);
+  });
+});
