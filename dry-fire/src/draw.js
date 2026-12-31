@@ -2,7 +2,7 @@
 import { BoxGeometry, BufferAttribute, CanvasTexture, Color, ExtrudeGeometry, Mesh, RepeatWrapping, SRGBColorSpace, Shape, mergeGeometries } from 'three';
 
 /** Set once at start-up from the quality tier. */
-export const detail = { texture: 1, anisotropy: 8 };
+export const detail = { texture: 1, anisotropy: 8, panels: 1 };
 
 export function canvas(w, h, paint, { repeat = false, data = false } = {}) {
   const c = document.createElement('canvas'), k = detail.texture; c.width = w * k; c.height = h * k;
@@ -45,6 +45,9 @@ export function profile(colour, points, width, { bevel = 0.0012, hole, x = 0 } =
   return tint(new ExtrudeGeometry(s, { depth, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, steps: 1 })
     .translate(0, 0, -depth / 2).rotateY(-Math.PI / 2).translate(x, 0, 0), colour);
 }
+/** Solid things are drawn nearest first, so whatever they hide costs nothing. Three.js can't tell for scenery built around the origin, so it is given a place in the queue. */
+export const LAYER = { ground: 10, trees: 20, sky: 30 };
+export const layer = (mesh, order) => { mesh.renderOrder = order; return mesh; };
 /** Repeatable random numbers, so scenery looks the same every visit. */
 export const seeded = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 export const merged = (parts, material) => new Mesh(mergeGeometries(parts), material);

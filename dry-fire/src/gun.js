@@ -37,7 +37,7 @@ const magazine = () => merged([profile('#202326', [[-0.004, 0.012], [0.017, -0.0
 const glow = (r, x, y, z, colour) => new Mesh(new CircleGeometry(r, 16).translate(x, y, z), new MeshBasicMaterial({ color: colour, toneMapped: false }));
 
 export class Gun extends Group {
-  #age = 1e9; #kick = 0; #locked = false; #reload = null; #o = new Vector3(); #d = new Vector3();
+  #age = 1e9; #kick = 0; #locked = false; #reload = null; #ray = { origin: new Vector3(), dir: new Vector3() };
   constructor() {
     super();
     this.body = new Group(); this.slide = new Group(); this.add(this.body); this.body.add(this.slide);
@@ -81,8 +81,9 @@ export class Gun extends Group {
   /** The bullet's path, from the muzzle to where the sights point at the zero distance. The visual kick never affects it. */
   ray() {
     this.updateMatrixWorld();
-    const origin = this.localToWorld(this.#o.set(0, BORE, MUZZLE));
-    return { origin, dir: this.localToWorld(this.#d.set(0, this.sightHeight, -CONFIG.gun.zero)).sub(origin).normalize() };
+    const origin = this.localToWorld(this.#ray.origin.set(0, BORE, MUZZLE));
+    this.localToWorld(this.#ray.dir.set(0, this.sightHeight, -CONFIG.gun.zero)).sub(origin).normalize();
+    return this.#ray; // the same object every time, to leave nothing behind for the browser to tidy up mid-shot
   }
   /** A point on the gun, in the world: 'muzzle' or 'port'. */
   point(name, out) { return this.localToWorld(name === 'port' ? out.set(0.012, 0.064, -0.036) : out.set(0, BORE, MUZZLE)); }

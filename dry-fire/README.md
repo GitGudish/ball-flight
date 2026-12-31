@@ -23,7 +23,11 @@ A handset holds the controller at an unusual angle, sometimes backwards, and may
 
 ## Graphics quality
 
-The game picks a quality level for your headset. If frames run late in VR, it lowers sharpness at the edges, then scenery, then the frame rate. The **Graphics** button in the menu overrides the choice. Some of it, such as resolution and texture size, applies after you reload the page. The levels are in `quality` in `src/config.js`.
+The game picks a quality level for your headset: Quest 2, Quest 3S or Quest 3. If frames run late in VR, it lowers sharpness at the edges, then scenery, then the frame rate, and uses a lower resolution the next time you enter VR. The **Graphics** button in the menu overrides the choice. Resolution changes the next time you enter VR, and texture size after you reload the page. The levels are in `quality` in `src/config.js`.
+
+The menu shows your real frame rate in VR, and the lowest it has been. Aim for 72 on a Quest 2 and 90 on a Quest 3 or 3S. It updates whenever the menu redraws, for example after you pick a drill.
+
+Some rules keep it smooth, so please keep to them: nothing is created or redrawn while the clock runs, each range is one set of merged meshes, and big scenery goes in a drawing `layer` (`src/draw.js`) so hidden pixels are never painted.
 
 ## Code
 

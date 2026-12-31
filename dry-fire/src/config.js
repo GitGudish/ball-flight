@@ -54,19 +54,21 @@ export const CONFIG = {
     debris: { paper: 5, noshoot: 5, plate: 12, wall: 6, ground: 9, count: 40, life: 420, speed: 1.6 },
     smoke: { count: 5, life: 650, size: 0.09, opacity: 0.16 },
   },
-  render: { exposure: 1.15, fov: 98 },
+  render: { prepareGap: 250, exposure: 1.15, fov: 98 },
   // Picked from the headset. texture and scenery are fractions of full detail. shadow is the shadow map's width.
+  // scale is resolution against the headset's own default. panels is the sharpness of the menus. simple: one shadow lookup a pixel and plainer materials.
   quality: {
-    low: { name: 'Quest 2', scale: 1.0, foveation: 0.6, maxHz: 72, pixelRatio: 1, texture: 0.5, anisotropy: 4, scenery: 0.35, shadow: 1024, terrain: 70, reflections: false },
-    high: { name: 'Quest 3', scale: 1.2, foveation: 0.3, maxHz: 90, pixelRatio: 1.5, texture: 1, anisotropy: 8, scenery: 0.8, shadow: 2048, terrain: 110, reflections: true },
-    ultra: { name: 'Computer', scale: 1.4, foveation: 0, maxHz: 120, pixelRatio: 2, texture: 1, anisotropy: 16, scenery: 1, shadow: 2048, terrain: 140, reflections: true },
+    low: { name: 'Quest 2', scale: 1.0, foveation: 0.6, maxHz: 72, pixelRatio: 1, texture: 0.5, anisotropy: 4, scenery: 0.35, shadow: 1024, terrain: 70, reflections: false, panels: 0.75, simple: true },
+    mid: { name: 'Quest 3S', scale: 1.1, foveation: 0.3, maxHz: 90, pixelRatio: 1.5, texture: 1, anisotropy: 8, scenery: 0.7, shadow: 2048, terrain: 90, reflections: true, panels: 0.75, simple: true },
+    high: { name: 'Quest 3', scale: 1.2, foveation: 0.3, maxHz: 90, pixelRatio: 1.5, texture: 1, anisotropy: 8, scenery: 0.8, shadow: 2048, terrain: 110, reflections: true, panels: 1, simple: true },
+    ultra: { name: 'Computer', scale: 1.4, foveation: 0, maxHz: 120, pixelRatio: 2, texture: 1, anisotropy: 16, scenery: 1, shadow: 2048, terrain: 140, reflections: true, panels: 1, simple: false },
   },
   // When frames run late, quality drops one step at a time.
-  governor: { window: 120, late: 1.35, allowed: 0.12, strikes: 2, ignore: 250, steps: 3, foveation: 0.3, scenery: 0.4, hz: 72 },
+  governor: { window: 120, late: 1.35, allowed: 0.12, strikes: 2, ignore: 250, steps: 3, foveation: 0.3, scenery: 0.4, hz: 72, scale: 0.1 }, // scale: resolution lost for each step, from the next time you enter VR
   range: { width: 7, height: 3.2, length: 32, behind: 3, ambient: 0.3, fill: 1.5, lamps: { first: -1, gap: 4, count: 7, width: 2.4 } },
   audio: { volume: 0.8, shot: 0.55, speedOfSound: 343 },
   theme: {
-    bg: '#12161b', card: '#1c2229', hover: '#2a323c', line: '#313a45', text: '#f3f5f7', dim: '#9aa6b2',
+    bg: '#12161b', card: '#1c2229', line: '#313a45', text: '#f3f5f7', dim: '#9aa6b2',
     accent: '#f0b43c', onAccent: '#1a1406', good: '#7bd88f', bad: '#ff7d66', cool: '#6fb6ff',
   },
 };

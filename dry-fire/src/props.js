@@ -50,6 +50,6 @@ export class Props extends Group {
       drum(colour, 0.29, 0.88, 0.44); for (const y of [0.03, 0.3, 0.6, 0.87]) drum(i % 2 ? '#bdbab0' : '#2f4e63', 0.305, 0.035, y);
     }
     this.add(merged(parts, this.#solid)); if (cloth.length) this.add(new Mesh(mergeGeometries(cloth), this.#cloth)); if (net.length) this.add(new Mesh(mergeGeometries(net), this.#net));
-    for (const m of this.children) m.castShadow = m.receiveShadow = true;
+    for (const m of this.children) { m.receiveShadow = true; m.castShadow = m.material !== this.#net; } // cord that thin only makes a shadow that shimmers
   }
 }

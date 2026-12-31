@@ -1,21 +1,30 @@
 // The menu, the results board and the status sign. Each draws only when marked dirty, and at most one is drawn per frame.
-import { CanvasTexture, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, CircleGeometry, Vector3 } from 'three';
+import { CanvasTexture, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, CircleGeometry, ShaderMaterial, Color, Vector2, Vector3 } from 'three';
 import { CONFIG } from './config.js';
-import { box, merged } from './draw.js';
+import { box, detail, merged } from './draw.js';
 import { CUT, shapeOf } from './rules.js';
 
 const T = CONFIG.theme, FONT = 'Inter, Roboto, system-ui, sans-serif', INCH = 0.0254;
 
+/** A rounded outline laid over the button you point at, so pointing never redraws the board. */
+const highlight = () => new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: { size: { value: new Vector2() }, ink: { value: new Color().setStyle(T.accent, '') } },
+  vertexShader: 'varying vec2 p; uniform vec2 size; void main(){ p = position.xy * size; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: `uniform vec2 size; uniform vec3 ink; varying vec2 p;
+    void main(){ vec2 q = abs(p) - size * .5 + 16.; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - 16.; float soft = max(fwidth(d), 1.), line = smoothstep(-5. - soft, -5., d);
+      gl_FragColor = vec4(mix(ink, vec3(1.), line), mix(.14, .9, line) * (1. - smoothstep(-soft, 0., d))); }`,
+}));
+
 class Board extends Group {
-  buttons = []; dirty = true; hover = null;
+  buttons = []; dirty = true; #over = null;
   #inv = new Matrix4(); #o = new Vector3(); #d = new Vector3();
   constructor(w, h, metres) {
     super();
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    this.g = c.getContext('2d'); this.map = new CanvasTexture(c); this.map.colorSpace = SRGBColorSpace; this.map.anisotropy = 8;
+    const c = document.createElement('canvas'); c.width = w * detail.panels; c.height = h * detail.panels;
+    this.g = c.getContext('2d'); this.g.scale(detail.panels, detail.panels); this.map = new CanvasTexture(c); this.map.colorSpace = SRGBColorSpace; this.map.anisotropy = 8;
     Object.assign(this, { w, h, mw: metres, mh: (metres * h) / w });
     this.add(new Mesh(new PlaneGeometry(this.mw, this.mh), new MeshBasicMaterial({ map: this.map, toneMapped: false, fog: false })));
-    this.cursor = new Mesh(new CircleGeometry(0.007, 20), new MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); this.cursor.visible = false; this.add(this.cursor);
+    this.cursor = new Mesh(new CircleGeometry(0.007, 20), new MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); this.cursor.visible = false; this.glow = highlight(); this.glow.visible = false; this.add(this.cursor, this.glow);
   }
   /** A metal case, with an optional pole down to the floor. */
   mount(pole = 0) {
@@ -38,15 +47,18 @@ class Board extends Group {
     return this.buttons.find((b) => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
   }
   /** Returns true when a different button is now under the pointer. */
-  setHover(b) { const id = b?.id ?? null; if (id === this.hover) return false; this.hover = id; this.dirty = true; return id !== null; }
+  setHover(b) {
+    if (b === this.#over) return false;
+    const moved = !!b && b.id !== this.#over?.id, k = this.mw / this.w; this.#over = b; this.glow.visible = !!b;
+    if (b) { this.glow.position.set((b.x + b.w / 2 - this.w / 2) * k, (this.h / 2 - b.y - b.h / 2) * k, 0.0015); this.glow.scale.set(b.w * k, b.h * k, 1); this.glow.material.uniforms.size.value.set(b.w, b.h); }
+    return moved;
+  }
   render(...data) { this.dirty = false; this.buttons = []; this.rect(0, 0, this.w, this.h, T.bg, 0); this.draw(...data); this.map.needsUpdate = true; }
 
   rect(x, y, w, h, fill, r = 18) { const g = this.g; g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); }
   text(s, x, y, size = 32, colour = T.text, { weight = 500, align = 'left' } = {}) { const g = this.g; g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; g.fillStyle = colour; g.fillText(s, x, y); return g.measureText(s).width; }
   button(id, x, y, w, h, act, { on = false, primary = false, label = id, tag, stack } = {}) {
-    const hot = this.hover === id, solid = primary || on;
-    this.rect(x, y, w, h, solid ? T.accent : hot ? T.hover : T.card, 16);
-    if (hot) { const g = this.g; g.strokeStyle = solid ? '#fff' : T.accent; g.lineWidth = 4; g.stroke(); }
+    const solid = primary || on; this.rect(x, y, w, h, solid ? T.accent : T.card, 16);
     const colour = solid ? T.onAccent : T.text, mid = y + h / 2 + 12;
     if (stack) { this.text(label, x + 24, y + 36, 32, colour, { weight: 650 }); this.text(stack, x + 24, y + 66, 25, solid ? T.onAccent : T.dim); }
     else if (tag) { this.text(label, x + 28, mid, 36, colour, { weight: 650 }); this.text(tag, x + w - 28, mid - 1, 30, solid ? T.onAccent : T.dim, { align: 'right' }); }
@@ -61,6 +73,7 @@ export class Menu extends Board {
     const { settings: s, mode } = game, a = this.actions, X = 56, W = 912;
     if (mode === 'aligning') return game.step === 'fit' ? this.fit(X, W, a) : this.steps(X, W, game.step);
     this.text('Range', X, 100, 52, T.text, { weight: 750 });
+    const { fps, lowest } = a.speed(); if (fps) { this.text(`${fps} fps`, X + 180, 78, 26, T.dim); this.text(`lowest ${lowest}`, X + 180, 108, 24, T.dim); }
     this.button('graphics', X + 456, 48, 456, 68, a.quality, { label: `Graphics: ${a.qualityName()}` });
     Object.entries(CONFIG.venues).forEach(([id, v], i) => this.button(id, X + i * 184, 134, 176, 76, () => a.configure({ venue: id }), { on: id === s.venue, label: v.name }));
     CONFIG.drills.filter((d) => !d.outdoors || CONFIG.venues[s.venue].outdoors).forEach((d, i) => this.button(d.id, X + (i % 2) * 462, 226 + Math.floor(i / 2) * 86, 450, 78, () => a.configure({ drill: d.id }), { on: d.id === s.drill, label: d.name, stack: d.tag }));

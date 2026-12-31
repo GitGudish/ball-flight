@@ -1,5 +1,5 @@
 // Connects the parts. Game rules are in game.js, tuning is in config.js, and each part below only reacts to events.
-import { ACESFilmicToneMapping, CircleGeometry, MathUtils, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, CircleGeometry, MathUtils, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, ShaderChunk, Vector3, WebGLRenderer } from 'three';
 import { CONFIG } from './config.js';
 import { detail } from './draw.js';
 import { Effects } from './effects.js';
@@ -9,7 +9,7 @@ import { Input } from './input.js';
 import { Menu, Results, Sign } from './panels.js';
 import { Player } from './player.js';
 import { Props } from './props.js';
-import { Governor, gpuName, live, pickTier } from './quality.js';
+import { Governor, gpuName, live, pickTier, simpleShadows } from './quality.js';
 import * as sound from './sound.js';
 import { Targets } from './targets.js';
 import { FACTORY } from './trigger.js';
@@ -22,10 +22,11 @@ const save = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catc
 const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }), { xr } = renderer;
 const game = new Game(load()), detected = pickTier(navigator.userAgent, gpuName(renderer.getContext()));
 const tierId = () => (game.settings.quality === 'auto' ? detected : game.settings.quality), tier = CONFIG.quality[tierId()], governor = new Governor(); // sizes are fixed at load
-Object.assign(detail, { texture: tier.texture, anisotropy: Math.min(tier.anisotropy, renderer.capabilities.getMaxAnisotropy()) });
+if (tier.simple) simpleShadows(ShaderChunk);
+Object.assign(detail, { panels: tier.panels, texture: tier.texture, anisotropy: Math.min(tier.anisotropy, renderer.capabilities.getMaxAnisotropy()) });
 renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = true;
 renderer.toneMapping = ACESFilmicToneMapping; renderer.toneMappingExposure = R.exposure;
-xr.enabled = true; xr.setReferenceSpaceType('local-floor'); xr.setFramebufferScaleFactor(tier.scale);
+xr.enabled = true; xr.setReferenceSpaceType('local-floor');
 document.body.prepend(renderer.domElement);
 const scene = new Scene(), camera = new PerspectiveCamera(60, 1, 0.03, 260), eye = new Vector3();
 camera.position.set(0, M.eye, 0);
@@ -38,7 +39,8 @@ const menu = new Menu({
   start: () => game.start(), stop: () => game.stop(), clear: () => game.clear(), align: () => { if (xr.isPresenting) setUpGun(); else sound.wrong(); },
   nudge: (axis, by) => game.nudge(input.hand, axis, by), weight: (by) => game.weight(input.hand, by), forgetFit: () => { game.forgetFit(input.hand); input.learn(); },
   fireAt: () => (game.settings.trigger[input.hand] ?? FACTORY).at,
-  quality: () => { const all = ['auto', ...Object.keys(CONFIG.quality)]; game.settings.quality = all[(all.indexOf(game.settings.quality) + 1) % all.length]; game.emit('settings', game.settings); },
+  quality: () => { const all = ['auto', ...Object.keys(CONFIG.quality)]; game.settings.quality = all[(all.indexOf(game.settings.quality) + 1) % all.length]; governor.step = 0; game.emit('settings', game.settings); }, // a level picked by hand starts at its full quality
+  speed: () => (xr.isPresenting ? governor : {}),
   qualityName: () => (game.settings.quality === 'auto' ? `Auto (${CONFIG.quality[detected].name})` : CONFIG.quality[tierId()].name),
 });
 const results = new Results(), sign = new Sign(), boards = [sign, menu, results];
@@ -49,7 +51,7 @@ scene.add(targets, props, gun, effects, dot, ...boards);
 let now = 0, shotAt = -1;
 const applyQuality = () => { const q = live(CONFIG.quality[tierId()], governor.step); xr.setFoveation(q.foveation); venues.setScenery(q.scenery); return q; };
 game.on('settings', (s) => { applyQuality(); input.settings = s; gun.setSight(s.sight); save(s); menu.dirty = true; });
-game.on('setup', (s) => { targets.set(s); props.set(s.drill); sign.setVenue(s.venue); sound.setEcho(CONFIG.venues[s.venue].echo); venues.show(s.venue, s.drill.stage); });
+game.on('setup', (s) => { targets.set(s); props.set(s.drill); sign.setVenue(s.venue); sound.setEcho(CONFIG.venues[s.venue].echo); venues.show(s.venue, s.drill.stage); warm(); });
 game.on('home', () => player.home());
 game.on('clear', () => targets.reset());
 game.on('change', () => { sign.dirty = true; if (!game.busy && game.settleAt === null && now !== shotAt) results.dirty = true; }); // never redraw the big board on the frame a shot breaks
@@ -71,6 +73,12 @@ game.on('empty', () => { sound.click(); input.pulse(H.empty); });
 game.on('reload', ({ ms }) => { gun.reload(ms); sound.reload(ms); input.pulse(H.reload); });
 game.on('reloaded', () => { if (gun.slide.position.z > 0.01) sound.slide(); gun.unlock(); });
 
+/** Get everything that is hidden ready now, so the first shot on a new range does not stutter. */
+function warm() {
+  const hidden = []; scene.traverse((o) => { if (!o.visible) hidden.push(o); });
+  for (const o of hidden) o.visible = true;
+  renderer.compile(scene, camera); for (const o of hidden) o.visible = false;
+}
 function boardsTo(p) { const spot = game.drill.stage ? p : { x: 0, z: 0 }; menu.placeBy(spot); results.placeBy(spot); }
 
 let pointed = null;
@@ -136,6 +144,7 @@ $('screen').onclick = () => { sound.unlock(); input.reset(); intro.hidden = true
 async function enterVR(setup) {
   sound.unlock(); $('error').textContent = '';
   try {
+    xr.setFramebufferScaleFactor(live(CONFIG.quality[tierId()], governor.step).scale);
     const session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
     session.addEventListener('visibilitychange', () => { if (session.visibilityState !== 'visible' && game.busy) game.stop('Paused'); });
     session.addEventListener('end', () => { game.stop(); player.home(); base = null; input.reset(); intro.hidden = false; setTimeout(resize); });
@@ -146,9 +155,11 @@ async function enterVR(setup) {
 }
 vrButton.onclick = () => enterVR(false); $('fit').onclick = () => enterVR(true);
 game.configure({});
-// Prepare every effect now, so the first shot does not stutter.
-const hidden = []; scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-renderer.compile(scene, camera); hidden.forEach((o) => { o.visible = false; });
+// Build the other ranges while the start page is showing, one at a time, so changing range in VR does not freeze the view.
+(function prepareNext() {
+  if (intro.hidden || xr.isPresenting) { setTimeout(prepareNext, R.prepareGap * 4); return; }
+  if (Object.keys(CONFIG.venues).some((id) => venues.prepare(id))) setTimeout(prepareNext, R.prepareGap);
+})();
 globalThis.dryFire = { player, venues, governor, tier: tierId(), eye, sign, game, gun, input, menu, camera, targets, renderer };
 
 const ready = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false);

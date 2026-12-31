@@ -4,7 +4,7 @@ import {
   MeshLambertMaterial, PMREMGenerator, PlaneGeometry, Quaternion, RepeatWrapping, Scene, SphereGeometry, Vector3, mergeGeometries,
 } from 'three';
 import { CONFIG, YARD } from './config.js';
-import { blotches, canvas, grain, seeded } from './draw.js';
+import { LAYER, blotches, canvas, grain, layer, seeded } from './draw.js';
 import { Weather } from './weather.js';
 
 const BAY = { x: 12, back: -25, front: 14 }, BERM = 5.2, TUFTS = 900, SKY = 120;
@@ -21,11 +21,12 @@ function height(x, z) {
   if (out <= 0) return 0;
   return rise * ease(out / 6) * (BERM + (noise(x * 0.45, z * 0.45) - 0.5) * 2 + (noise(x * 1.7, z * 1.7) - 0.5) * 0.7);
 }
-const sandMap = () => canvas(512, 512, (g, w, h) => {
+let sandCanvas; // the same picture on every range, tinted by the ground's own colours
+const sandMap = () => (sandCanvas ??= canvas(512, 512, (g, w, h) => {
   g.fillStyle = '#d6d2ca'; g.fillRect(0, 0, w, h); blotches(g, w, h, 70, '120,104,88', 0.2, 60); blotches(g, w, h, 50, '255,250,240', 0.3, 50);
   for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(${i % 2 ? '84,70,58' : '255,250,240'},${0.15 + Math.random() * 0.3})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 2); }
   grain(g, w, h, 34);
-}, { repeat: true });
+}, { repeat: true }));
 
 function terrain(cells, ink) {
   const geo = new PlaneGeometry(90, 80, cells, cells).rotateX(-Math.PI / 2).translate(0, 0, -12), p = geo.attributes.position, uv = geo.attributes.uv, colour = new Float32Array(p.count * 3);
@@ -37,7 +38,7 @@ function terrain(cells, ink) {
   }
   geo.setAttribute('color', new BufferAttribute(colour, 3)); geo.computeVertexNormals();
   const m = new Mesh(geo, new MeshLambertMaterial({ map: sandMap(), vertexColors: true })); m.receiveShadow = true;
-  return m;
+  return layer(m, LAYER.ground);
 }
 /** A ring of painted trees. Each kind gets its own outline: ragged pines, pointed firs, or airy gums with pale trunks. */
 function treeline({ kind, ink: [red, green, blue] }, radius, tall, seed, shade) {
@@ -61,7 +62,7 @@ function treeline({ kind, ink: [red, green, blue] }, radius, tall, seed, shade) 
     g.fillRect(0, h - (gum ? 140 : 190), w, 190);
   });
   map.wrapS = RepeatWrapping; map.repeat.set(Math.round((radius * 2 * Math.PI) / (tall * 4)), 1);
-  return new Mesh(new CylinderGeometry(radius, radius, tall, 48, 1, true).translate(0, tall / 2 - 1, -12), new MeshBasicMaterial({ map, side: BackSide, alphaTest: 0.5 }));
+  return layer(new Mesh(new CylinderGeometry(radius, radius, tall, 48, 1, true).translate(0, tall / 2 - 1, -12), new MeshBasicMaterial({ map, side: BackSide, alphaTest: 0.5 })), LAYER.trees + radius / 100); // nearer ring first
 }
 const skyMap = ({ sky, cloud, overcast }) => canvas(2048, 1024, (g, w, h) => {
   const s = g.createLinearGradient(0, 0, 0, h / 2); [0, 0.55, 0.85, 1].forEach((at, i) => s.addColorStop(at, sky[i])); g.fillStyle = s; g.fillRect(0, 0, w, h);
@@ -112,7 +113,7 @@ function boards() {
 
 export function buildOutdoor(renderer, tier, look) {
   const { light, fall } = look;
-  const group = new Group(), dome = new Mesh(new SphereGeometry(SKY, 32, 20), new MeshBasicMaterial({ map: skyMap(look), side: BackSide, fog: false }));
+  const group = new Group(), dome = layer(new Mesh(new SphereGeometry(SKY, 32, 20), new MeshBasicMaterial({ map: skyMap(look), side: BackSide, fog: false })), LAYER.sky);
   const grass = scrub(look.grass), signs = boards(), sun = new DirectionalLight(...light.sun);
   sun.position.set(-9, 13, 3); sun.target.position.set(0, 0, -10); sun.castShadow = true; sun.position.add(sun.target.position);
   const { shadow } = sun, cam = shadow.camera; shadow.mapSize.setScalar(tier.shadow); shadow.autoUpdate = false; shadow.bias = -0.0006; shadow.normalBias = 0.03;

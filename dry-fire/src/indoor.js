@@ -1,10 +1,10 @@
 // The indoor range. Its light is worked out once at start-up and stored in textures, so it looks lit but costs almost nothing.
 import {
-  AdditiveBlending, AlwaysDepth, BufferAttribute, Color, DataTexture, DirectionalLight, Fog, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  AdditiveBlending, AlwaysDepth, BufferAttribute, Color, DataTexture, DirectionalLight, Fog, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial,
   PMREMGenerator, PlaneGeometry, Scene, Vector3, mergeGeometries,
 } from 'three';
 import { CONFIG, YARD } from './config.js';
-import { blotches, box, canvas, grain, merged } from './draw.js';
+import { LAYER, blotches, box, canvas, grain, layer, merged } from './draw.js';
 
 const { width: W, height: H, length: L, behind: B, lamps } = CONFIG.range;
 const lampZ = Array.from({ length: lamps.count }, (_, i) => lamps.first - i * lamps.gap);
@@ -31,7 +31,7 @@ const rubber = () => canvas(256, 256, (g, w, h) => {
 }, { repeat: true });
 
 /** One wall, floor or ceiling. `at(u, v)` gives the point on it, and light from every lamp is added up across it. */
-function surface(map, tile, w, h, place, renderOrder = 0) {
+function surface(map, tile, w, h, place, order = LAYER.ground) {
   const geo = place(new PlaneGeometry(w, h, 1, 1)), uv = geo.attributes.uv, p = geo.attributes.position, n = new Vector3().fromBufferAttribute(geo.attributes.normal, 0);
   geo.setAttribute('uv1', uv.clone());
   for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / tile, (uv.getY(i) * h) / tile);
@@ -50,8 +50,7 @@ function surface(map, tile, w, h, place, renderOrder = 0) {
     px.set([k, k * 0.975, k * 0.93, 255], (j * NU + i) * 4);
   }
   const lightMap = new DataTexture(px, NU, NV); lightMap.magFilter = lightMap.minFilter = LinearFilter; lightMap.channel = 1; lightMap.needsUpdate = true;
-  const m = new Mesh(geo, new MeshBasicMaterial({ map, lightMap, lightMapIntensity: Math.PI * 1.25 })); m.renderOrder = renderOrder;
-  return m;
+  return layer(new Mesh(geo, new MeshBasicMaterial({ map, lightMap, lightMapIntensity: Math.PI * 1.25 })), order);
 }
 
 /** Painted distance lines, all in one mesh. The bottom strip of the texture is solid paint. */
@@ -71,7 +70,7 @@ function markings() {
 }
 
 /** Everything solid that never moves, merged into one mesh. */
-function fittings() {
+function fittings(simple) {
   const parts = [], add = (...a) => parts.push(box(...a)), far = B - L;
   for (const z of lampZ) {
     add('#24282d', lamps.width + 0.12, 0.05, 0.34, 0, H - 0.03, z);                                        // lamp housing
@@ -83,7 +82,7 @@ function fittings() {
   add('#20242a', 1.7, 0.05, 0.36, 0, 0.93, -0.72); add('#0f1114', 1.5, 0.008, 0.3, 0, 0.959, -0.72); add('#f0b43c', 1.7, 0.012, 0.012, 0, 0.945, -0.535); // bench
   add('#2a2f36', 1.6, 0.9, 0.03, 0, 0.46, -0.86);
   for (const x of [-2.05, 2.05]) { add('#2b3138', 0.06, 2.1, 2.2, x, 1.05, 0.1); add('#f0b43c', 0.07, 0.03, 2.2, x, 2.11, 0.1); }           // stall sides
-  return merged(parts, new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.8 }));
+  return merged(parts, simple ? new MeshLambertMaterial({ vertexColors: true }) : new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.8 }));
 }
 
 /** Lamps, plus their soft reflection in the floor: mirrored below it and drawn just after it, so anything in front covers them. */
@@ -100,13 +99,13 @@ export function buildIndoor(renderer, tier) {
   const scene = new Group();
   const mid = B - L / 2, wall = foam(), H2 = Math.PI / 2;
   scene.add(
-    surface(concrete(), 2, W, L, (g) => g.rotateX(-H2).translate(0, 0, mid), -2),
+    surface(concrete(), 2, W, L, (g) => g.rotateX(-H2).translate(0, 0, mid), tier.reflections ? -2 : LAYER.ground), // reflections are painted straight onto the floor, so then it has to come first
     surface(wall, 1.2, W, L, (g) => g.rotateX(H2).translate(0, H, mid)),
     surface(wall, 1.2, L, H, (g) => g.rotateY(H2).translate(-W / 2, H / 2, mid)),
     surface(wall, 1.2, L, H, (g) => g.rotateY(-H2).translate(W / 2, H / 2, mid)),
     surface(rubber(), 1.6, W, H, (g) => g.translate(0, H / 2, B - L)),
     surface(wall, 1.2, W, H, (g) => g.rotateY(Math.PI).translate(0, H / 2, B)),
-    fittings(), markings(),
+    fittings(tier.simple), markings(),
   );
   lights(scene, tier.reflections);
   // Reflections for metal parts, taken from a small stand-in room with bright strips overhead.

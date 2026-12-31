@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CONFIG } from '../dry-fire/src/config.js';
 import { Game, cleanSettings } from '../dry-fire/src/game.js';
 import { Player, blocked, limit } from '../dry-fire/src/player.js';
-import { Governor, live as liveQuality, pickTier } from '../dry-fire/src/quality.js';
+import { Governor, live as liveQuality, pickTier, simpleShadows } from '../dry-fire/src/quality.js';
 import { FACTORY, TriggerLearner, levels } from '../dry-fire/src/trigger.js';
 import { Run, Trace, place, pullMovement, resolveShot, scoreAt, solids } from '../dry-fire/src/rules.js';
 
@@ -109,7 +109,7 @@ test('the thumbstick stops at the fault line, moves the way you face, and lets a
 });
 test('each headset gets the right quality, and unknown ones get the safe choice', () => {
   const q = (n) => `Mozilla/5.0 (X11; Linux x86_64; ${n}) AppleWebKit/537.36 OculusBrowser/38.0 Chrome/136 VR Safari/537.36`;
-  assert.deepEqual(['Quest 2', 'Quest 3', 'Quest 3S', 'Quest Pro', 'Quest'].map((n) => pickTier(q(n))), ['low', 'high', 'high', 'low', 'low']);
+  assert.deepEqual(['Quest 2', 'Quest 3', 'Quest 3S', 'Quest Pro', 'Quest'].map((n) => pickTier(q(n))), ['low', 'high', 'mid', 'low', 'low']);
   assert.equal(pickTier('X11 OculusBrowser/40', 'Adreno (TM) 740'), 'high'); assert.equal(pickTier('X11 OculusBrowser/40', 'Adreno (TM) 650'), 'low'); assert.equal(pickTier('X11 OculusBrowser/40'), 'low');
   assert.equal(pickTier('Mozilla/5.0 (Windows NT 10.0)'), 'ultra');
 });
@@ -118,6 +118,15 @@ test('quality drops only when frames stay late, one step at a time, and stops at
   assert.equal(feed(new Governor(), 13.9, 5000), 0); assert.equal(feed(new Governor(), 5000, 5000), 0);
   const g = new Governor(); assert.equal(feed(g, 28, 240), 1); assert.equal(feed(g, 28, 5000), CONFIG.governor.steps - 1);
   const all = [0, 1, 2, 3].map((n) => liveQuality(CONFIG.quality.low, n)); assert.ok(all.every((q, i) => q.foveation <= 1 && (!i || q.scenery <= all[i - 1].scenery)));
+});
+test('frame rate is reported, and a slow headset is remembered for the next visit', () => {
+  const g = new Governor(); for (let i = 0; i < 240; i++) g.frame(1000 / 72, 72); assert.deepEqual([g.fps, g.lowest, g.step], [72, 72, 0]);
+  for (let i = 0; i < 1200; i++) g.frame(1000 / 36, 72); assert.equal(g.fps, 36); assert.equal(g.step, CONFIG.governor.steps);
+  g.reset(); assert.equal(g.fps, 0); assert.ok(liveQuality(CONFIG.quality.low, g.step).scale < CONFIG.quality.low.scale);
+});
+test('the shadow shortcut still matches the bundled three.js', async () => {
+  const { ShaderChunk } = await import('../dry-fire/vendor/three.min.js'), chunk = { shadowmap_pars_fragment: ShaderChunk.shadowmap_pars_fragment }, lookups = () => chunk.shadowmap_pars_fragment.match(/texture\( shadowMap, vec3/g)?.length ?? 0;
+  assert.ok(lookups() >= 5); assert.ok(simpleShadows(chunk)); assert.equal(lookups(), 0);
 });
 test('Bill Drill ends on the sixth shot with times, splits and a miss penalty', () => {
   const r = live('bill');
