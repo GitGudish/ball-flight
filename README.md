@@ -20,6 +20,10 @@ There is no build step or server: any static host works. On a phone it must be s
 
 Tap "Find my course" at the course. The app uses GPS to find it, draws the holes, fairways, greens, bunkers and water, and opens the hole you are on. It moves to the next hole when you have stood at its tee for a few seconds. Courses are kept on the phone, so they still show without signal. If you aren't on a course, it lists the nearest courses and driving ranges to choose from; a range shows yardage rings and every ball starts from the same spot. Not every course is fully mapped.
 
+### Planning a hole
+
+"Hole plan" lists front, middle and back of the green, the reach and carry of each mapped bunker and water hazard, and where to lay up to leave a chosen distance. The arrows look ahead to other holes from their tees. The numbers on the map are carries. The logic is in `src/plan.js`.
+
 ### Keeping score
 
 Once a tracked shot finishes on the green, the app asks for your putts and works out the score: tracked shots plus putts. Add penalties, or shots you didn't track, with **Change score** or the **Scorecard** button. **Finish round** files the card under Past rounds. The logic is in `src/card.js`.

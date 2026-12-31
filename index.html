@@ -37,6 +37,7 @@
       <div class="lead"><b id="toTarget">–</b><span id="toTargetLabel">to target</span></div>
       <div class="side" id="back"><b></b><span>Back</span></div>
     </div>
+    <button id="openPlan" data-i="right" hidden><b>Hole plan</b><small id="planNext"></small></button>
     <p id="hint"></p>
     <div id="putt" hidden>
       <h2 id="puttTitle"></h2><p id="puttNote"></p>
@@ -132,6 +133,20 @@
   <ol id="gpsSteps"></ol>
   <div class="actions"><button id="gpsRetry" class="primary">Try again</button></div>
   <div id="gpsCourses"></div>
+</dialog>
+
+<dialog id="planDlg">
+  <header><div class="hop"><button id="planPrev" class="round" data-i="left" aria-label="Previous hole"></button><div><h2 id="planTitle"></h2><p id="planFrom"></p></div><button id="planNextHole" class="round" data-i="right" aria-label="Next hole"></button></div><button class="round" data-i="close" data-close aria-label="Close"></button></header>
+  <h3>Green</h3>
+  <dl id="planGreen" class="metrics"></dl>
+  <div id="layBox">
+    <h3>Lay up to leave</h3>
+    <div id="leaves" class="row"></div>
+    <div class="lay"><div><b id="layText"></b><p id="layNote"></p></div><button id="layAim">Aim here</button></div>
+  </div>
+  <h3>Hazards</h3>
+  <div id="hazardList"></div>
+  <p class="fine">Reach gets to the near edge and carry clears the far edge. Distances are flat, with no wind or slope.</p>
 </dialog>
 
 <dialog id="cardDlg">

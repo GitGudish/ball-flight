@@ -2,6 +2,7 @@ import * as L from '../vendor/leaflet.js';
 import { YD, MPH, DT, clubShot, flight, matchFinish } from './physics.js';
 import { distance, bearing, offset, toLocal } from './geo.js';
 import { state, save, learn } from './store.js';
+import { hazards, layUp, greenFrom } from './plan.js';
 import { start, nudgeScore, nudgePutts, toPar, called, totals } from './card.js';
 import { upright } from './upright.js';
 import { findCourse, findPlaces, knownPlaces, holeAt, inside } from './course.js';
@@ -116,6 +117,7 @@ function drawReady() {
   $('addVideos').hidden = $('noVideo').hidden = Boolean(n);
   $('skipVideo').hidden = !n;
   if (n && ok) $('hint').textContent = `${queue[0].place && !RANGE ? 'Ball placed from the video. ' : ''}${RANGE ? 'Set the target distance and club.' : 'Check ball, target and club.'}`;
+  drawAhead();
   drawPutt();
   $('hint').hidden = !$('hint').textContent;
   $('yards').hidden ||= !ok;
@@ -350,7 +352,7 @@ function keepPending() {
 function showShot(result, source, { from, target, confirmed, at } = { from: state.ball, target: state.target, confirmed: null }) {
   shot = { result, source, brg: bearing(from, target), from, target, confirmed, at, error: result.error };
   keepPending();
-  $('ready').hidden = true; $('landed').hidden = false;
+  $('ready').hidden = true; $('landed').hidden = false; planLayer.clearLayers();
   ballPin.dragging?.disable(); aimPin.dragging?.disable();
   finishPin.addTo(map);
   drawShot();
@@ -453,6 +455,8 @@ function storeShot(r, source, { from, target, finish, confirmed, at }) {
   const scored = live && round()?.holes[holeNow()?.ref];
   if (scored) scored.score++; // it was not finished after all
   if (here && !onRange()) state.ball = end; // play on from here
+  const pin = holeNow()?.line.at(-1);
+  if (here && pin && !onRange()) state.target = pin; // a lay-up spot is only for the one shot
   day = new Date(at).toDateString();
   persist(); drawPast();
   return learned;
@@ -469,6 +473,57 @@ $('noVideo').onclick = () => {
   r.error = { along: r.total * 0.08, across: r.total * 0.07 };
   showShot(r, 'club');
 };
+
+// ---------- Hole plan ----------
+const planLayer = L.layerGroup().addTo(map);
+const LEAVES = { yd: [80, 100, 120, 150], m: [70, 90, 110, 140] };
+function planFor(i) {
+  const c = state.course, h = c.holes[i], from = i === state.hole && state.ball ? state.ball : h.line[0];
+  const list = hazards(from, h.line, c.areas), u = state.units === 'yd' ? YD : 1, all = LEAVES[state.units] || LEAVES.m;
+  const leave = all.includes(state.leave) ? state.leave : all[1];
+  return { h, from, list, all, leave, green: greenFrom(from, h.line, c.areas), lay: h.par === 3 ? null : layUp(from, h.line, leave * u, list) };
+}
+const nameOf = (z) => (z.side === 'across' ? `${z.kind} across` : `${z.greenside ? 'Greenside ' + z.kind.toLowerCase() : z.kind}, ${z.side}`);
+// The next hazard under the yardages, and what clears each one beside it on the map.
+function drawAhead() {
+  planLayer.clearLayers();
+  const on = !RANGE && state.course && state.hole >= 0 && state.ball && !queue.length;
+  $('openPlan').hidden = !on;
+  if (!on) return;
+  const { list } = planFor(state.hole), z = list[0];
+  $('planNext').textContent = z ? `${nameOf(z)}: ${fmt(z.carry)} to carry` : 'No bunkers or water mapped ahead';
+  if (shot) return;
+  for (const q of list) L.marker(ll(q.at), { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pin carry', html: `<span>${fmt(q.carry)}</span>`, iconSize: [44, 24] }) }).addTo(planLayer);
+}
+let planned = 0; // the hole shown, which can be one further on
+$('openPlan').onclick = () => { planned = state.hole; drawPlan(); $('planDlg').showModal(); };
+function drawPlan() {
+  const { h, list, all, leave, green, lay } = planFor(planned), now = planned === state.hole;
+  $('planTitle').textContent = `Hole ${h.ref}${h.par ? ` · par ${h.par}` : ''}`;
+  $('planFrom').textContent = now && state.ball !== h.line[0] && distance(state.ball, h.line[0]) > 20 ? 'From your ball' : 'From the tee';
+  $('planGreen').replaceChildren(...[['Front', green.front], ['Middle', green.middle], ['Back', green.back]].map(([k, v]) =>
+    el('div', {}, el('dt', { textContent: k }), el('dd', {}, v === null ? '–' : fmt(v), el('small', { textContent: v === null ? '' : ` ${unit()}` })))));
+  $('layBox').hidden = !lay && (h.par === 3 || green.middle < 150 * YD);
+  $('leaves').replaceChildren(...all.map((n) => {
+    const b = el('button', { textContent: n });
+    b.setAttribute('aria-pressed', n === leave); b.ariaLabel = `Leave ${n} ${unit()}`;
+    b.onclick = () => { state.leave = n; persist(); drawPlan(); };
+    return b;
+  }));
+  $('layText').textContent = lay ? `Hit ${fmt(lay.carry)} ${unit()}` : 'You’re already about that close.';
+  $('layNote').textContent = lay ? `Leaves ${leave} to the middle${lay.trouble ? `. ${nameOf(lay.trouble)}, close to this spot` : ''}` : '';
+  $('layNote').className = lay?.trouble ? 'warn' : '';
+  $('layAim').hidden = !lay || !now;
+  $('layAim').onclick = () => {
+    state.target = lay.at; persist(); $('planDlg').close(); drawReady();
+    frame([state.ball, ...h.line.slice(1)], bearing(state.ball, state.target));
+    toast('Aiming at your lay-up spot. The target goes back to the green after this shot.');
+  };
+  $('hazardList').replaceChildren(...(list.length ? [el('div', { className: 'hz head' }, el('span'), el('span', { textContent: 'Reach' }), el('span', { textContent: 'Carry' }))] : [el('p', { textContent: 'No bunkers or water are mapped here. Check the photo, as the map can miss some.' })]),
+    ...list.map((z) => el('div', { className: `hz ${z.kind.toLowerCase()}` }, el('span', { textContent: nameOf(z) }), el('span', { textContent: fmt(z.reach) }), el('b', { textContent: fmt(z.carry) }))));
+}
+const planStep = (d) => () => { const n = state.course.holes.length; planned = (planned + d + n) % n; drawPlan(); };
+$('planPrev').onclick = planStep(-1); $('planNextHole').onclick = planStep(1);
 
 // ---------- Scorecard ----------
 const holeNow = () => state.course?.holes[state.hole];
@@ -505,6 +560,7 @@ function drawPutt() {
   const n = r ? tracked(h.ref) : 0, on = Boolean(there && n && early !== `${r.id}/${h.ref}/${n}`);
   $('putt').hidden = !on;
   $('yards').hidden = $('clubs').hidden = $('dock').hidden = on;
+  if (on) $('openPlan').hidden = true;
   $('openCard').hidden = !r;
   if (r) {
     const t = totals(r.list, r.holes);
@@ -1174,7 +1230,7 @@ if (state.pending) {
 if (!RANGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Problem reports ----------
-const VERSION = '2026-12-31b';
+const VERSION = '2026-12-31c';
 const faults = [];
 addEventListener('error', (e) => { faults.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); faults.splice(0, faults.length - 5); });
 addEventListener('unhandledrejection', (e) => { faults.push(String(e.reason?.message || e.reason)); faults.splice(0, faults.length - 5); });
