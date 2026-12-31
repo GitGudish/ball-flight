@@ -155,12 +155,13 @@ function drawPast() {
 }
 
 // ---------- GPS ----------
-let me = null, geoError = null, watch = null;
+let me = null, geoError = null, watch = null, refusedIn = Infinity; // ms until a refusal
 // A blocked watch never recovers, so each new request starts a fresh one.
 function startGPS() {
   if (RANGE || !('geolocation' in navigator)) return;
   if (watch !== null) navigator.geolocation.clearWatch(watch);
   geoError = null;
+  const asked = performance.now();
   watch = navigator.geolocation.watchPosition((p) => {
     const first = !me;
     me = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: Date.now() };
@@ -168,7 +169,7 @@ function startGPS() {
     mePin.setLatLng(ll(me)).addTo(map);
     if (first && !state.ball) map.setView(ll(me), 17);
     followHole();
-  }, (e) => { geoError = e; }, { enableHighAccuracy: true, maximumAge: 2000 });
+  }, (e) => { geoError = e; refusedIn = performance.now() - asked; }, { enableHighAccuracy: true, maximumAge: 2000 });
 }
 // Phones show the location question best when it answers a tap. Start without one only when
 // it is already allowed, or a round is under way.
@@ -196,13 +197,18 @@ async function here(b) {
 }
 // What to do when location is blocked, and the courses that open without it.
 function locationHelp() {
-  const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // iPads call themselves Macs
-  $('gpsSteps').replaceChildren(...(apple ? [
-    'Open the iPhone Settings app, then Privacy & Security, then Location Services. Turn it on.',
-    'In the list below it, tap Safari Websites. Choose While Using the App and turn on Precise Location.',
-    'If Safari still blocks it, open the page menu left of the address, then Website Settings, and set Location to Allow.',
-    'Come back here and tap Try again. When Safari asks, tap Allow.',
-  ] : ['Allow location for this site in your browser’s settings.', 'Come back here and tap Try again.']).map((t) => el('li', { textContent: t })));
+  const ua = navigator.userAgent, apple = /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // iPads call themselves Macs
+  const other = /CriOS/.test(ua) ? 'Chrome' : /FxiOS/.test(ua) ? 'Firefox' : /EdgiOS/.test(ua) ? 'Edge' : /DuckDuckGo|Ddg/.test(ua) ? 'DuckDuckGo' : /GSA/.test(ua) ? 'Google' : '';
+  const list = 'Open iPhone Settings, then Privacy & Security, then Location Services.';
+  $('gpsWhy').textContent = refusedIn < 1000 ? 'Your phone refused without asking you, so a setting is blocking it.' : 'The app needs it to find your course and measure your shots.';
+  $('gpsSteps').replaceChildren(...(!apple ? ['Allow location for this site in your browser’s settings.', 'Come back here and tap Try again.']
+    : other ? [`${list} Make sure it is on.`, `Tap ${other} in that list and choose While Using the App. If ${other} isn’t listed, open this page in Safari instead.`, 'Come back here and tap Try again.']
+    : [
+      ...(navigator.standalone ? ['Open this page in Safari rather than from the Home Screen. Some iPhones block location there.'] : []),
+      'In Safari, tap the menu at the left of the address, then More, then Website Settings. Set Location to Allow.',
+      `${list} Scroll to the very bottom, tap Safari Websites and choose While Using the App.`,
+      'Come back here and tap Try again. If Safari asks, tap Allow.',
+    ]).map((t) => el('li', { textContent: t })));
   const known = knownPlaces({ lat: 0, lng: 0 }, Infinity);
   $('gpsCourses').replaceChildren(...(known.length ? [el('h3', { textContent: 'Open without location' })] : []), ...known.map((p) => placeButton(p.name, 'Golf course', () => { $('gpsDlg').close(); busy(() => openCourse(p, null)); })));
   $('gpsDlg').showModal();
@@ -697,7 +703,7 @@ $('goLive').onclick = async () => {
   $('tilt').hidden = true;
   try { await live.start(); if (!RANGE) watchTilt(); } catch (e) {
     closeLive();
-    toast(e.name === 'NotAllowedError' ? RANGE ? 'No camera yet. If you just allowed it, tap Track live again. If not, open this page in Safari rather than the Claude app.' : 'Camera or microphone is blocked. In Safari, open the page menu left of the address, then Website Settings, and allow both. Then reload.'
+    toast(e.name === 'NotAllowedError' ? RANGE ? 'No camera yet. If you just allowed it, tap Track live again. If not, open this page in Safari rather than the Claude app.' : 'Camera or microphone is blocked. In Safari, tap the menu left of the address, then More, then Website Settings, and allow both. Then reload.'
       : e.name === 'NotFoundError' ? 'No camera and microphone found on this device.' : 'The camera couldn’t start. Close other apps using it and try again.');
   }
 };
@@ -1168,7 +1174,7 @@ if (state.pending) {
 if (!RANGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Problem reports ----------
-const VERSION = '2026-12-31';
+const VERSION = '2026-12-31b';
 const faults = [];
 addEventListener('error', (e) => { faults.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); faults.splice(0, faults.length - 5); });
 addEventListener('unhandledrejection', (e) => { faults.push(String(e.reason?.message || e.reason)); faults.splice(0, faults.length - 5); });
@@ -1178,7 +1184,7 @@ function reportText() {
   return ['Ball Flight problem report', '', 'What happened:', '', 'What I expected:', '', '--- details ---',
     `Version: ${VERSION}${RANGE ? ' range' : ''}`, `Phone: ${navigator.userAgent}`, `Screen: ${innerWidth} x ${innerHeight}`,
     `Camera: ${lastCamera}`, `Direct reading supported: ${Boolean(window.Worker && window.VideoFrame)}`,
-    `Location: ${RANGE ? 'off' : me ? `good to ${Math.round(me.acc)} m` : geoError ? `error ${geoError.code}` : 'waiting'}`,
+    `Location: ${RANGE ? 'off' : me ? `good to ${Math.round(me.acc)} m` : geoError ? `error ${geoError.code} after ${Math.round(refusedIn)} ms` : 'waiting'}`,
     `Phone height: ${state.camHeight.toFixed(2)} m${state.autoHeight ? ' (automatic)' : ''}`,
     `Last shot: ${s ? `${s.club}, ${s.source}, ${fmt(s.total)} ${unit()}, ${sideText(s.side)}${s.confirmed ? ', finish confirmed' : ''}` : 'none'}`,
     `Errors: ${faults.join(' | ') || 'none'}`].join('\n');
