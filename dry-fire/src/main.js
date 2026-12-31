@@ -86,13 +86,11 @@ function move(dt, vr) {
   if (vr) { if (base && (base.x !== player.x || base.z !== player.z)) { base.x = player.x; base.z = player.z; xr.setReferenceSpace(base.space.getOffsetReferenceSpace(new XRRigidTransform({ x: -player.x, y: 0, z: -player.z }))); } }
   else { eyeHeight = MathUtils.damp(eyeHeight, input.crouch ? M.crouch : M.eye, M.crouchSpeed, dt); camera.position.set(player.x, eyeHeight, player.z); camera.updateMatrixWorld(); }
 }
-const hold = { eye, yaw: 0, left: false, gripped: true };
 const view = { sightHeight: 0, canSwap: true, tuning: false }, frame = { ray: null, feet: eye, lowered: false, tracked: true, auto: true };
 renderer.setAnimationLoop((time) => {
   const ms = time - now, dt = Math.min(0.05, Math.max(0, ms) / 1000), vr = xr.isPresenting; now = time;
   if (vr && governor.frame(ms, hz)) setRate(applyQuality().hz);
   eye.copy(vr ? xr.getCamera().position : camera.position);
-  const face = (vr ? xr.getCamera() : camera).matrixWorld.elements; // which way the head points
   view.sightHeight = gun.sightHeight; view.canSwap = !game.busy; view.tuning = game.mode === 'aligning';
   input.update(dt, view); move(dt, vr);
   if (!game.busy && game.drill.stage && Math.hypot(eye.x - (menu.position.x - menu.home.x), eye.z - (menu.position.z - menu.home.z)) > M.boardReach) boardsTo(eye);
@@ -106,8 +104,7 @@ renderer.setAnimationLoop((time) => {
   frame.ray = input.tracked ? ray : null;
   frame.lowered = vr && input.tracked && gun.position.y < eye.y - C.holsterDrop && dir.y < C.holsterTilt;
   game.update(now, frame);
-  hold.yaw = Math.atan2(face[8], face[10]); hold.left = input.hand === 'left'; hold.gripped = input.gripped;
-  gun.update(dt, input.pull, hold); venues.update(now, eye); targets.update(dt, now); effects.update(dt, eye);
+  gun.update(dt, input.pull); venues.update(now, eye); targets.update(dt, now); effects.update(dt, eye);
   for (const b of boards) if (b.dirty) { b.render(game); break; }
   renderer.render(scene, camera);
 });

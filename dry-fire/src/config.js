@@ -40,7 +40,6 @@ export const CONFIG = {
     stickDeadzone: 0.2, tuneSpeed: 0.08,
     holsterDrop: 0.4, holsterTilt: -0.5, // gun this far below the eyes, pointing at least this far down
   },
-  hands: { shoulder: { x: 0.19, y: 0.24, z: 0.06 }, reach: 0.72, settle: 14, near: 0.24 }, // near: the other controller this close counts as a two-handed grip
   move: { girth: 0.25, speed: 1.9, ramp: 14, deadzone: 0.2, eye: 1.65, crouch: 1.0, crouchSpeed: 10, boardReach: 1.2 },
   trace: { before: 400, after: 150, pull: 100, view: 0.012 },
   haptics: { shot: [0.9, 60], empty: [0.25, 20], reload: [0.45, 40], ui: [0.2, 12] }, // strength, length

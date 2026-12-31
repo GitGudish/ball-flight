@@ -1,7 +1,6 @@
 // The pistol: how it looks, where its sights are and where its shots go. The palm is the origin and the barrel points along -Z.
 import { BoxGeometry, CircleGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, MathUtils, PlaneGeometry, Matrix3, Shape, ShapeGeometry, ShaderMaterial, Vector3 } from 'three';
 import { CONFIG } from './config.js';
-import { Hands } from './hands.js';
 import { box, canvas, grain, merged, profile, tint } from './draw.js';
 
 const F = CONFIG.feel, BORE = 0.055, MUZZLE = -0.151, IRON = BORE + 0.021, DOT = BORE + 0.036, HX = Math.PI / 2;
@@ -54,7 +53,7 @@ export class Gun extends Group {
 
     this.trigger = merged([profile('#6a7077', [[-0.036, 0.027], [-0.041, 0.016], [-0.045, 0.005], [-0.041, 0.005], [-0.036, 0.015], [-0.029, 0.027]], 0.007, { bevel: 0.0008 })], metal()); this.body.add(this.trigger);
 
-    this.mag = magazine(); this.hands = new Hands(); this.body.add(this.mag, this.hands);
+    this.mag = magazine(); this.body.add(this.mag);
 
     // The tops of all three sight posts sit level at IRON, so a level picture points where the bullet goes.
     this.irons = new Group(); this.slide.add(this.irons);
@@ -91,14 +90,14 @@ export class Gun extends Group {
   /** Drop the magazine and bring up a new one. */
   reload(ms) { this.#reload = { age: 0, ms }; }
   unlock() { this.#locked = false; this.#reload = null; }
-  update(dt, pull, hold) {
+  update(dt, pull) {
     this.#age += dt * 1000;
     const p = Math.min(1, this.#age / CONFIG.gun.cycle), back = this.#locked && p > 0.5 ? 0.85 : Math.sin(p * Math.PI);
     this.slide.position.z = p < 1 || this.#locked ? F.slideTravel * back : MathUtils.damp(this.slide.position.z, 0, 60, dt);
     this.#kick = MathUtils.damp(this.#kick, 0, F.kickDecay, dt); this.body.rotation.x = this.#kick; this.body.position.z = (this.#kick / F.kick) * F.push;
-    let out = 0, carry = 0; // how far the magazine is out, and the support hand with it
-    if (this.#reload) { const k = Math.min(1, (this.#reload.age += dt * 1000) / this.#reload.ms); out = k < 0.35 ? (k / 0.35) ** 2 : 1 - MathUtils.smoothstep(k, 0.45, 0.95); carry = k < 0.35 ? k / 0.35 : out; }
-    this.mag.position.set(0, -0.23 * out, 0.068 * out); this.hands.update(dt, { ...hold, carry });
+    let out = 0; // how far the magazine is out
+    if (this.#reload) { const k = Math.min(1, (this.#reload.age += dt * 1000) / this.#reload.ms); out = k < 0.35 ? (k / 0.35) ** 2 : 1 - MathUtils.smoothstep(k, 0.45, 0.95); }
+    this.mag.position.set(0, -0.23 * out, 0.068 * out);
     this.trigger.position.z = F.triggerTravel * pull;
     this.glass.material.uniforms.toGun.value.setFromMatrix4(this.matrixWorld).transpose();
   }

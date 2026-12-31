@@ -29,11 +29,6 @@ export class Input extends Emitter {
     addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey) return; this.#keys.add(e.code); if (e.code === 'KeyR' && !e.repeat) this.emit('reload'); });
     addEventListener('keyup', (e) => this.#keys.delete(e.code)); addEventListener('blur', () => this.#keys.clear());
   }
-  /** The support hand is on the gun, or there is no second controller to say otherwise. */
-  get gripped() {
-    const other = this.hands.find((h) => h.source?.gamepad && h.source.handedness !== this.hand && h.ray.visible);
-    return !this.xr.isPresenting || !other || other.grip.position.distanceTo(this.position) < CONFIG.hands.near;
-  }
   get #active() { return this.hands.find((h) => h.source?.gamepad && h.source.handedness === this.hand); }
   /** Forget held buttons and motion, for example when VR starts or ends. */
   reset() { this.#held = this.#squeezed = this.#mouse.down = this.tracked = false; this.#taps = 0; this.#keys.clear(); }
