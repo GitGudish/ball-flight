@@ -44,3 +44,7 @@ Tap "Videos" to load one or more clips after a round. Each is placed on the map 
 - Wind, slope and elevation change are not modelled.
 - Shots are stored in this browser only. Camera and sound are processed on the phone, never recorded or sent. Map tiles, and the approximate map position (to about 100 m) when you tap "Find my course", go to Esri and Overpass.
 - Check Esri's and Overpass's usage terms before releasing this publicly.
+
+## Dry Fire Range
+
+A separate VR pistol practice game lives in [`dry-fire/`](dry-fire/README.md).
